@@ -1,5 +1,9 @@
 const jwt = require('jsonwebtoken');
+const env = require('../config/env');
 
+/**
+ * Verifies Bearer JWT token from Authorization header or query parameter (?token= for SSE).
+ */
 exports.protect = (req, res, next) => {
   const authHeader = req.headers.authorization;
   let token = null;
@@ -15,13 +19,16 @@ exports.protect = (req, res, next) => {
   }
 
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = jwt.verify(token, env.jwtSecret);
     next();
   } catch (err) {
     return res.status(401).json({ message: 'Invalid token' });
   }
 };
 
+/**
+ * Restricts route access strictly to Admin role.
+ */
 exports.adminOnly = (req, res, next) => {
   if (!req.user || req.user.role?.toLowerCase() !== 'admin') {
     return res.status(403).json({ message: 'Admin access only' });

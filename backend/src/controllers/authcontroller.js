@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const env = require('../config/env');
 
 exports.login = async (req, res) => {
   try {
@@ -40,8 +41,8 @@ exports.login = async (req, res) => {
 
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role, name: user.name },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '1d' }
+      env.jwtSecret,
+      { expiresIn: env.jwtExpiresIn }
     );
 
     res.json({

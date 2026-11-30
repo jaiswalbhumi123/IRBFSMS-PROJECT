@@ -45,6 +45,20 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024 } // 15MB limit
 });
 
-module.exports = upload;
+/**
+ * Shared graceful upload middleware returning clear 400 JSON errors on invalid files/limits.
+ * @param {string} fieldName FormData file field name
+ */
+upload.handleSingle = (fieldName) => (req, res, next) => {
+  upload.single(fieldName)(req, res, (err) => {
+    if (err) {
+      console.warn('File upload warning:', err.message);
+      return res.status(400).json({
+        message: err.message || 'File upload failed. Allowed formats: PDF, DOC, DOCX, JPG, PNG (Max 15MB)'
+      });
+    }
+    next();
+  });
+};
 
 module.exports = upload;

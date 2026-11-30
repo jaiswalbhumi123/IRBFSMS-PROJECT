@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const env = require('../config/env');
 
 // Auto-ensure customers table & foreign linkage columns exist
 let tablesReady = false;
@@ -120,7 +121,7 @@ exports.login = async (req, res) => {
         name: customer.name,
         role: 'Customer'
       },
-      process.env.JWT_SECRET,
+      env.jwtSecret,
       { expiresIn: '7d' }
     );
 

@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../../services/api';
+import { customerService } from '../../services/customerService';
+import { useAuth } from '../../context/AuthContext';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 export default function ApplyForm() {
   const navigate = useNavigate();
+  const { customerUser, staffUser } = useAuth();
   const [activeTab, setActiveTab] = useState('loan'); // 'loan' | 'card'
   const [loading, setLoading] = useState(false);
   const [successModal, setSuccessModal] = useState(null);
@@ -35,31 +37,25 @@ export default function ApplyForm() {
   });
   const [cardFile, setCardFile] = useState(null);
 
-  // Pre-fill from customerUser or staff user
+  // Pre-fill from customerUser or staff user via AuthContext
   useEffect(() => {
-    try {
-      const storedCust = localStorage.getItem('customerUser');
-      const storedStaff = localStorage.getItem('user');
-      const u = storedCust ? JSON.parse(storedCust) : (storedStaff ? JSON.parse(storedStaff) : null);
-      if (u) {
-        setLoanForm(prev => ({
-          ...prev,
-          applicant_name: prev.applicant_name || u.name || '',
-          contact_details: prev.contact_details || u.phone || u.contact || '',
-          city: prev.city || u.city || ''
-        }));
-        setCardForm(prev => ({
-          ...prev,
-          applicant_name: prev.applicant_name || u.name || '',
-          mobile_number: prev.mobile_number || u.phone || u.contact || '',
-          email: prev.email || u.email || '',
-          city: prev.city || u.city || ''
-        }));
-      }
-    } catch {
-      // ignore
+    const u = customerUser || staffUser;
+    if (u) {
+      setLoanForm(prev => ({
+        ...prev,
+        applicant_name: prev.applicant_name || u.name || '',
+        contact_details: prev.contact_details || u.phone || u.contact || '',
+        city: prev.city || u.city || ''
+      }));
+      setCardForm(prev => ({
+        ...prev,
+        applicant_name: prev.applicant_name || u.name || '',
+        mobile_number: prev.mobile_number || u.phone || u.contact || '',
+        email: prev.email || u.email || '',
+        city: prev.city || u.city || ''
+      }));
     }
-  }, []);
+  }, [customerUser, staffUser]);
 
   // Submit Loan
   const handleLoanSubmit = async (e) => {
@@ -81,14 +77,13 @@ export default function ApplyForm() {
         data.append('document', loanFile);
       }
 
-      // Do NOT pass manual Content-Type header so Axios generates the boundary correctly
-      const res = await api.post('/customer/apply-loan', data);
+      const resData = await customerService.applyLoan(data);
 
-      if (res.data) {
+      if (resData) {
         setSuccessModal({
           type: 'Loan',
-          applicationId: res.data.applicationId,
-          message: res.data.message || 'Your loan application has been received successfully!'
+          applicationId: resData.applicationId,
+          message: resData.message || 'Your loan application has been received successfully!'
         });
       }
     } catch (err) {
@@ -119,14 +114,13 @@ export default function ApplyForm() {
         data.append('document', cardFile);
       }
 
-      // Do NOT pass manual Content-Type header so Axios generates the boundary correctly
-      const res = await api.post('/customer/apply-card', data);
+      const resData = await customerService.applyCreditCard(data);
 
-      if (res.data) {
+      if (resData) {
         setSuccessModal({
           type: 'Credit Card',
-          applicationId: res.data.applicationId,
-          message: res.data.message || 'Your credit card application has been received successfully!'
+          applicationId: resData.applicationId,
+          message: resData.message || 'Your credit card application has been received successfully!'
         });
       }
     } catch (err) {

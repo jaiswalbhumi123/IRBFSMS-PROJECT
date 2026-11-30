@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const env = require('../config/env');
 const { broadcastEvent } = require('../utils/realtime');
 
 // Safe optional nodemailer require (will not crash if package is missing)
@@ -12,7 +13,7 @@ try {
 // EMAIL NOTIFICATION HELPER
 const sendEmail = async (to, subject, text) => {
   try {
-    if (!nodemailer || !process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    if (!nodemailer || !env.email.user || !env.email.pass) {
       console.log(`[Email Notification Simulation]`);
       console.log(`  To: ${to}`);
       console.log(`  Subject: ${subject}`);
@@ -21,9 +22,9 @@ const sendEmail = async (to, subject, text) => {
     }
     const transporter = nodemailer.createTransport({
       service: 'gmail',
-      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS }
+      auth: { user: env.email.user, pass: env.email.pass }
     });
-    await transporter.sendMail({ from: process.env.EMAIL_USER, to, subject, text });
+    await transporter.sendMail({ from: env.email.user, to, subject, text });
     console.log('✅ Email sent to', to);
     return { success: true };
   } catch (error) {

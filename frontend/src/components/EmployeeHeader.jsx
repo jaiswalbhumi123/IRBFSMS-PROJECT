@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../services/api';
+import { employeeService } from '../services/employeeService';
 import DailyReportModal from './DailyReportModal';
 import { toast } from 'react-toastify';
 
@@ -29,24 +29,29 @@ export default function EmployeeHeader({
 
   const fetchWfhStatus = async () => {
     try {
-      const res = await api.get('/employee/my-wfh-status');
-      setWfhStatus(res.data);
+      const resData = await employeeService.getMyWfhStatus();
+      if (resData && (!resData.user_id || !user?.id || resData.user_id === user.id)) {
+        setWfhStatus(resData);
+      } else {
+        setWfhStatus(null);
+      }
     } catch (err) {
       console.error('Error fetching WFH status:', err);
     }
   };
 
   useEffect(() => {
+    setWfhStatus(null);
     fetchWfhStatus();
     const interval = setInterval(fetchWfhStatus, 8000);
     return () => clearInterval(interval);
-  }, []);
+  }, [user?.id]);
 
   const handleApplyWfh = async (e) => {
     e.preventDefault();
     setSubmittingWfh(true);
     try {
-      await api.post('/employee/apply-wfh', wfhForm);
+      await employeeService.applyWfh(wfhForm);
       toast.success('WFH application submitted to Admin!');
       setShowWfhModal(false);
       setWfhForm({ start_date: '', end_date: '', reason: '' });
@@ -153,13 +158,11 @@ export default function EmployeeHeader({
     setLoadingBreak(true);
     try {
       if (isBreak) {
-        // Resume Work
-        await api.post('/employee/break/end');
+        await employeeService.endBreak();
         setIsBreak(false);
         if (onBreakChange) onBreakChange('Working');
       } else {
-        // Start Break
-        await api.post('/employee/break/start');
+        await employeeService.startBreak();
         setIsBreak(true);
         if (onBreakChange) onBreakChange('Break');
       }
@@ -192,6 +195,53 @@ export default function EmployeeHeader({
     year: 'numeric'
   });
 
+  const renderWfhBadge = () => {
+    if (!wfhStatus || (wfhStatus.user_id && user?.id && wfhStatus.user_id !== user.id)) return null;
+    const status = wfhStatus.status || wfhStatus.details?.status;
+    if (!status) return null;
+
+    if (status === 'Approved') {
+      const isActiveToday = Boolean(wfhStatus.is_wfh_today || wfhStatus.details?.is_wfh_today);
+      return (
+        <span
+          style={{
+            background: isActiveToday ? '#dcfce7' : '#e0f2fe',
+            color: isActiveToday ? '#15803d' : '#0369a1',
+            padding: '4px 12px',
+            borderRadius: 20,
+            fontSize: 12,
+            fontWeight: 700,
+            cursor: 'default'
+          }}
+          title={`WFH ${isActiveToday ? 'Active Today' : 'Scheduled'}: ${wfhStatus.start_date ? new Date(wfhStatus.start_date).toLocaleDateString('en-IN') : ''} to ${wfhStatus.end_date ? new Date(wfhStatus.end_date).toLocaleDateString('en-IN') : ''} | Login Time: ${loginTimeStr}. ${wfhStatus.admin_remarks ? `Admin Remarks: "${wfhStatus.admin_remarks}"` : ''}`}
+        >
+          {isActiveToday ? `🏠 WFH Active · In: ${loginTimeStr}` : '📅 WFH Scheduled'}
+        </span>
+      );
+    }
+    if (status === 'Pending') {
+      return (
+        <span
+          style={{ background: '#fef3c7', color: '#b45309', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
+          title="WFH application submitted and currently pending Admin review"
+        >
+          ⏳ WFH Pending
+        </span>
+      );
+    }
+    if (status === 'Rejected') {
+      return (
+        <span
+          style={{ background: '#fee2e2', color: '#991b1b', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
+          title={wfhStatus.admin_remarks ? `Rejected: ${wfhStatus.admin_remarks}` : 'WFH request was not approved'}
+        >
+          ❌ WFH Rejected
+        </span>
+      );
+    }
+    return null;
+  };
+
   if (variant === 'case-study') {
     return (
       <>
@@ -206,28 +256,7 @@ export default function EmployeeHeader({
             </span>
 
             {/* WFH STATUS BADGE */}
-            {wfhStatus && (wfhStatus.status === 'Approved' || wfhStatus.details?.status === 'Approved') ? (
-              <span
-                style={{ background: '#dcfce7', color: '#15803d', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
-                title={`WFH Approved: ${wfhStatus.start_date ? new Date(wfhStatus.start_date).toLocaleDateString('en-IN') : ''} to ${wfhStatus.end_date ? new Date(wfhStatus.end_date).toLocaleDateString('en-IN') : ''}. ${wfhStatus.admin_remarks ? `Admin Remarks: "${wfhStatus.admin_remarks}"` : ''}`}
-              >
-                🏠 WFH Approved
-              </span>
-            ) : wfhStatus && (wfhStatus.status === 'Pending' || wfhStatus.details?.status === 'Pending') ? (
-              <span
-                style={{ background: '#fef3c7', color: '#b45309', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
-                title="WFH application submitted and currently pending Admin review"
-              >
-                ⏳ WFH Pending
-              </span>
-            ) : wfhStatus && (wfhStatus.status === 'Rejected' || wfhStatus.details?.status === 'Rejected') ? (
-              <span
-                style={{ background: '#fee2e2', color: '#991b1b', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
-                title={wfhStatus.admin_remarks ? `Rejected: ${wfhStatus.admin_remarks}` : 'WFH request was not approved'}
-              >
-                ❌ WFH Rejected
-              </span>
-            ) : null}
+            {renderWfhBadge()}
 
             <button
               type="button"
@@ -329,28 +358,7 @@ export default function EmployeeHeader({
           </span>
 
           {/* WFH STATUS BADGE */}
-          {wfhStatus && (wfhStatus.status === 'Approved' || wfhStatus.details?.status === 'Approved') ? (
-            <span
-              style={{ background: '#dcfce7', color: '#15803d', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
-              title={`WFH Approved: ${wfhStatus.start_date ? new Date(wfhStatus.start_date).toLocaleDateString('en-IN') : ''} to ${wfhStatus.end_date ? new Date(wfhStatus.end_date).toLocaleDateString('en-IN') : ''}. ${wfhStatus.admin_remarks ? `Admin Remarks: "${wfhStatus.admin_remarks}"` : ''}`}
-            >
-              🏠 WFH Approved
-            </span>
-          ) : wfhStatus && (wfhStatus.status === 'Pending' || wfhStatus.details?.status === 'Pending') ? (
-            <span
-              style={{ background: '#fef3c7', color: '#b45309', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
-              title="WFH application submitted and currently pending Admin review"
-            >
-              ⏳ WFH Pending
-            </span>
-          ) : wfhStatus && (wfhStatus.status === 'Rejected' || wfhStatus.details?.status === 'Rejected') ? (
-            <span
-              style={{ background: '#fee2e2', color: '#991b1b', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: 'default' }}
-              title={wfhStatus.admin_remarks ? `Rejected: ${wfhStatus.admin_remarks}` : 'WFH request was not approved'}
-            >
-              ❌ WFH Rejected
-            </span>
-          ) : null}
+          {renderWfhBadge()}
 
           <button
             type="button"

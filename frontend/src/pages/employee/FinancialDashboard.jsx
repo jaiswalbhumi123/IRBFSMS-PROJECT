@@ -1,27 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import { financialService } from '../../services/financialService';
+import { useEmployeeDashboard } from '../../hooks/useEmployeeDashboard';
 import EmployeeHeader from '../../components/EmployeeHeader';
 import DailyReportModal from '../../components/DailyReportModal';
+import WfhBanner from '../../components/WfhBanner';
+import EmployeeTasksSection from '../../components/EmployeeTasksSection';
+import EmployeeWorkLogSection from '../../components/EmployeeWorkLogSection';
+import PaginationControls from '../../components/PaginationControls';
+import { getDocumentUrl } from '../../utils/formatters';
 import '../../styles/dashboard.css';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { toast } from 'react-toastify';
 
 export default function FinancialDashboard() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showDailyReportModal, setShowDailyReportModal] = useState(false);
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
 
-  // FILTER & LOGS
-  const [taskFilter, setTaskFilter] = useState('ALL');
-  const [viewTask, setViewTask] = useState(null);
-  const [taskPage, setTaskPage] = useState(1);
-  const [completeTaskModal, setCompleteTaskModal] = useState(null);
-  const [taskRemarks, setTaskRemarks] = useState('');
-  const tasksPerPage = 6;
-  const [workLogs, setWorkLogs] = useState([]);
+  const {
+    data,
+    loading,
+    workLogs,
+    fetchDashboard,
+    fetchWorkLog,
+    handleTaskAction
+  } = useEmployeeDashboard({ pollIntervalMs: 15000 });
 
   // REAL DATA STATES
   const [statsData, setStatsData] = useState({
@@ -70,66 +74,34 @@ export default function FinancialDashboard() {
   const [loanForm, setLoanForm] = useState({ applicant_name: '', contact_details: '', employment_type: 'Salaried', income_info: '', loan_amount_requested: '', purpose: '', city: '', loan_type: 'Personal Loan', required_documents: '' });
   const [cardForm, setCardForm] = useState({ applicant_name: '', mobile_number: '', email: '', employment_type: 'Salaried', monthly_income: '', city: '', required_product: 'Platinum Card', required_documents: '' });
 
-  const getDocumentUrl = (path) => {
-    if (!path) return '#';
-    if (path.startsWith('http')) return path;
-    const base = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace('/api', '');
-    return `${base}${path}`;
-  };
-  
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const results = await Promise.allSettled([
-        api.get('/employee/dashboard-data'),
-        api.get('/financial/stats'),
-        api.get('/financial/loans'),
-        api.get('/financial/credit-cards'),
-        api.get('/financial/documents')
+        financialService.getStats(),
+        financialService.getLoans(),
+        financialService.getCreditCards(),
+        financialService.getDocuments()
       ]);
 
-      if (results[0].status === 'fulfilled') setData(results[0].value.data);
-      if (results[1].status === 'fulfilled') setStatsData(results[1].value.data);
-      if (results[2].status === 'fulfilled') setLoans(results[2].value.data);
-      if (results[3].status === 'fulfilled') setCards(results[3].value.data);
-      if (results[4].status === 'fulfilled') setDocumentsList(results[4].value.data);
-      
+      if (results[0].status === 'fulfilled') setStatsData(results[0].value);
+      if (results[1].status === 'fulfilled') setLoans(results[1].value);
+      if (results[2].status === 'fulfilled') setCards(results[2].value);
+      if (results[3].status === 'fulfilled') setDocumentsList(results[3].value);
     } catch (err) {
-      console.warn("Data loading failed. Check if Backend is running & routes are correct.", err.message);
-    } finally {
-      setLoading(false);
+      console.warn('Financial data loading failed:', err.message);
     }
-  };
-
-  const fetchWorkLog = async () => {
-    try {
-      const res = await api.get('/employee/work-log');
-      setWorkLogs(res.data.sessions || []);
-    } catch (err) { console.error(err); }
-  };
+  }, []);
 
   useEffect(() => {
     fetchData();
-    fetchWorkLog();
     const interval = setInterval(fetchData, 15000);
     return () => clearInterval(interval);
-  }, []);
-
-  const handleTaskAction = async (taskId, newStatus, remarks = null) => {
-    try {
-      await api.put(`/employee/tasks/${taskId}/status`, { status: newStatus, remarks });
-      fetchData();
-      toast.success(`Task marked as ${newStatus}`);
-    } catch (err) {
-      console.error(err);
-      toast.error('Failed to update task status');
-    }
-  };
+  }, [fetchData]);
 
   const handleCreateLoan = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/financial/loans', loanForm);
+      await financialService.createLoan(loanForm);
       setShowLoanModal(false);
       setLoanForm({ applicant_name: '', contact_details: '', employment_type: 'Salaried', income_info: '', loan_amount_requested: '', purpose: '', city: '', loan_type: 'Personal Loan', required_documents: '' });
       fetchData();
@@ -140,7 +112,7 @@ export default function FinancialDashboard() {
   const handleCreateCard = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/financial/credit-cards', cardForm);
+      await financialService.createCreditCard(cardForm);
       setShowCardModal(false);
       setCardForm({ applicant_name: '', mobile_number: '', email: '', employment_type: 'Salaried', monthly_income: '', city: '', required_product: 'Platinum Card', required_documents: '' });
       fetchData();
@@ -150,8 +122,8 @@ export default function FinancialDashboard() {
 
   const handleStatusChange = async (type, id, status) => {
     try {
-      if(type === 'loan') await api.put(`/financial/loans/${id}/status`, { status });
-      else await api.put(`/financial/credit-cards/${id}/status`, { status });
+      if (type === 'loan') await financialService.updateLoanStatus(id, status);
+      else await financialService.updateCreditCardStatus(id, status);
       fetchData();
       toast.success(`Status updated to ${status}`);
     } catch (err) { toast.error('Failed to update status'); }
@@ -174,8 +146,8 @@ export default function FinancialDashboard() {
     setCustomerHistoryList([]);
 
     try {
-      const res = await api.get(`/financial/customer-history/${encodeURIComponent(identifier)}`);
-      setCustomerHistoryList(Array.isArray(res.data) ? res.data : []);
+      const history = await financialService.getCustomerHistory(identifier);
+      setCustomerHistoryList(Array.isArray(history) ? history : []);
     } catch (err) {
       console.error('Failed to fetch customer history:', err);
       toast.error(err.response?.data?.message || 'Failed to load customer application history');
@@ -211,9 +183,7 @@ export default function FinancialDashboard() {
 
     try {
       setUploadDocSubmitting(true);
-      await api.post('/financial/documents', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      await financialService.uploadDocument(formData);
       toast.success('KYC document uploaded successfully');
       setShowUploadDocModal(false);
       setUploadDocFile(null);
@@ -228,7 +198,7 @@ export default function FinancialDashboard() {
   const handleDeleteDoc = async (id) => {
     if (!window.confirm('Are you sure you want to delete this document?')) return;
     try {
-      await api.delete(`/documents/${id}`);
+      await financialService.deleteDocument(id);
       fetchData();
       toast.success('Document deleted successfully');
     } catch (err) {
@@ -253,16 +223,6 @@ export default function FinancialDashboard() {
   if (loading) return <div style={{ padding: 40, textAlign: 'center' }}>Loading Financial Dashboard...</div>;
 
   const { user, session, stats, tasks = [], wfh = null } = data || {};
-
-  const filteredTasks = (tasks || []).filter(t => {
-    if (taskFilter === 'ALL') return true;
-    return t.status === taskFilter;
-  });
-
-  const totalTaskPages = Math.ceil(filteredTasks.length / tasksPerPage);
-  const indexOfLastTask = taskPage * tasksPerPage;
-  const indexOfFirstTask = indexOfLastTask - tasksPerPage;
-  const currentTasks = filteredTasks.slice(indexOfFirstTask, indexOfLastTask);
 
   const filteredLoans = loans
     .filter(l => (statusFilter === 'ALL' || l.status === statusFilter))
@@ -295,7 +255,6 @@ export default function FinancialDashboard() {
     }));
 
   const activeList = activeTab === 'cards' ? filteredCards : filteredLoans;
-  const totalAppPages = Math.ceil(activeList.length / appsPerPage);
   const indexOfLastApp = appPage * appsPerPage;
   const indexOfFirstApp = indexOfLastApp - appsPerPage;
   const currentApps = activeList.slice(indexOfFirstApp, indexOfLastApp);
@@ -333,97 +292,13 @@ export default function FinancialDashboard() {
           variant="case-study"
           departmentSubtitle="Financial Advisory & Lending team"
           showGreeting={activeTab === 'dashboard'}
-          onBreakChange={() => fetchData()}
+          onBreakChange={() => { fetchDashboard(); fetchData(); }}
           onLogoutClick={() => setShowDailyReportModal(true)}
         />
         
         <div className="dash-content" style={{ paddingTop: activeTab === 'dashboard' ? '18px' : '30px' }}>
           {/* WFH STATUS BANNER */}
-          {wfh && wfh.status === 'Approved' && (
-            <div style={{
-              background: '#f0fdf4',
-              border: '1px solid #86efac',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: '0 2px 6px rgba(22,101,52,0.06)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>🏠</span>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ color: '#166534', fontSize: '14px' }}>Work From Home Approved</strong>
-                    <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
-                      Active {wfh.days_count ? `(${wfh.days_count} Days)` : ''}
-                    </span>
-                  </div>
-                  <p style={{ margin: '3px 0 0', color: '#15803d', fontSize: '13px' }}>
-                    Dates: <strong>{new Date(wfh.start_date).toLocaleDateString('en-IN')}</strong> to <strong>{new Date(wfh.end_date).toLocaleDateString('en-IN')}</strong>
-                    {wfh.admin_remarks ? ` • Note from Admin: "${wfh.admin_remarks}"` : ' • Please maintain high productivity and ensure all daily deliverables are submitted.'}
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#16a34a', color: '#fff', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}>
-                ✓ Authorized
-              </span>
-            </div>
-          )}
-
-          {wfh && wfh.status === 'Pending' && (
-            <div style={{
-              background: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: '0 2px 6px rgba(180,83,9,0.06)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>⏳</span>
-                <div>
-                  <strong style={{ color: '#92400e', fontSize: '14px' }}>WFH Application Under Review</strong>
-                  <p style={{ margin: '3px 0 0', color: '#b45309', fontSize: '13px' }}>
-                    Your request for <strong>{new Date(wfh.start_date).toLocaleDateString('en-IN')}</strong> to <strong>{new Date(wfh.end_date).toLocaleDateString('en-IN')}</strong> is awaiting Admin approval.
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#fef3c7', color: '#92400e', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700, border: '1px solid #fde68a' }}>
-                Pending Review
-              </span>
-            </div>
-          )}
-
-          {wfh && wfh.status === 'Rejected' && (
-            <div style={{
-              background: '#fef2f2',
-              border: '1px solid #fca5a5',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>❌</span>
-                <div>
-                  <strong style={{ color: '#991b1b', fontSize: '14px' }}>WFH Application Not Approved</strong>
-                  <p style={{ margin: '3px 0 0', color: '#b91c1c', fontSize: '13px' }}>
-                    {wfh.admin_remarks ? `Admin Remarks: "${wfh.admin_remarks}"` : 'Please report to the office as per normal working schedule.'}
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#fee2e2', color: '#991b1b', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}>
-                Rejected
-              </span>
-            </div>
-          )}
+          <WfhBanner wfh={wfh} session={session} />
 
           {/* DASHBOARD VIEW */}
           {activeTab === 'dashboard' && (
@@ -493,7 +368,7 @@ export default function FinancialDashboard() {
                           <tr key={t.id} style={{ borderBottom: '1px solid #f8fafc' }}>
                             <td
                               style={{ padding: '12px 10px', fontSize: '13px', fontWeight: 700, color: '#7c3aed', cursor: 'pointer', textDecoration: 'underline' }}
-                              onClick={() => setViewTask(t)}
+                              onClick={() => setActiveTab('tasks')}
                               title="Click to view task details"
                             >
                               {t.title}
@@ -511,7 +386,7 @@ export default function FinancialDashboard() {
                                 style={{ cursor: 'pointer' }}
                                 onClick={() => {
                                   if (t.status === 'Assigned') handleTaskAction(t.id, 'In Progress');
-                                  else if (t.status === 'In Progress') setCompleteTaskModal(t);
+                                  else if (t.status === 'In Progress') setActiveTab('tasks');
                                 }}
                                 title={t.status === 'In Progress' ? 'Click to complete' : t.status === 'Assigned' ? 'Click to start' : 'Completed'}
                               >
@@ -695,120 +570,15 @@ export default function FinancialDashboard() {
 
           {/* ================= VIEW: TASKS DEDICATED PAGE ================= */}
           {activeTab === 'tasks' && (
-            <div>
-              <div className="greeting-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h1 style={{ margin: 0 }}>📋 Financial Tasks Management</h1>
-                  <p style={{ margin: 0, color: '#64748b' }}>Manage loan verification, credit underwriting, and KYC tasks assigned by Admin</p>
-                </div>
-                <div style={{ display: 'flex', gap: 8, background: '#e2e8f0', padding: 4, borderRadius: 8 }}>
-                  {['ALL', 'In Progress', 'Assigned', 'Completed'].map(tab => (
-                    <button
-                      key={tab}
-                      onClick={() => { setTaskFilter(tab); setTaskPage(1); }}
-                      style={{
-                        padding: '6px 14px', border: 'none', borderRadius: 6, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
-                        background: taskFilter === tab ? '#7c3aed' : 'transparent',
-                        color: taskFilter === tab ? '#ffffff' : '#475569'
-                      }}
-                    >
-                      {tab}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="panel-card">
-                <div className="panel-title"><span>Tasks List ({filteredTasks.length})</span></div>
-                {filteredTasks.length === 0 ? (
-                  <p style={{ color: '#94a3b8', textAlign: 'center', padding: 35 }}>No tasks found in "{taskFilter}"</p>
-                ) : (
-                  <table className="dash-table">
-                    <thead>
-                      <tr>
-                        <th>Task Name & Specifications</th>
-                        <th>Assigned By</th>
-                        <th>Priority</th>
-                        <th>Status</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {currentTasks.map(t => (
-                        <tr key={t.id}>
-                          <td>
-                            <strong
-                              onClick={() => setViewTask(t)}
-                              style={{ fontSize: 14, color: '#7c3aed', cursor: 'pointer', textDecoration: 'underline' }}
-                              title="Click to view task details"
-                            >
-                              {t.title}
-                            </strong>
-                            <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>{t.description || 'No description provided'}</div>
-                          </td>
-                          <td>{t.assigned_by_name || 'Admin'}</td>
-                          <td><span className={`priority-badge ${(t.priority || 'medium').toLowerCase()}`}>{t.priority}</span></td>
-                          <td><span className={`task-status-badge ${t.status.toLowerCase().replace(' ', '-')}`}>{t.status}</span></td>
-                          <td>
-                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                              <button
-                                onClick={() => setViewTask(t)}
-                                style={{ padding: '5px 10px', background: '#faf5ff', color: '#6b21a8', border: '1px solid #e9d5ff', borderRadius: 6, fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}
-                              >
-                                View
-                              </button>
-                              {t.status === 'Assigned' && (
-                                <button onClick={() => handleTaskAction(t.id, 'In Progress')} className="btn-action-task start">Start</button>
-                              )}
-                              {t.status === 'In Progress' && (
-                                <button onClick={() => setCompleteTaskModal(t)} className="btn-action-task complete">Complete</button>
-                              )}
-                              {t.status === 'Completed' && <span style={{ color: '#16a34a', fontWeight: 700 }}>✓ Done</span>}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-
-                {/* TASKS PAGINATION CONTROLS */}
-                {filteredTasks.length > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, paddingTop: 14, borderTop: '1px solid #e2e8f0', flexWrap: 'gap', gap: 10 }}>
-                    <span style={{ fontSize: '13px', color: '#64748b' }}>
-                      Showing <strong>{indexOfFirstTask + 1}</strong> to <strong>{Math.min(indexOfLastTask, filteredTasks.length)}</strong> of <strong>{filteredTasks.length}</strong> tasks
-                    </span>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <button
-                        onClick={() => setTaskPage(prev => Math.max(prev - 1, 1))}
-                        disabled={taskPage === 1}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: taskPage === 1 ? '#f8fafc' : '#fff', color: taskPage === 1 ? '#94a3b8' : '#334155', cursor: taskPage === 1 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        ← Prev
-                      </button>
-
-                      {Array.from({ length: totalTaskPages }, (_, i) => i + 1).map(page => (
-                        <button
-                          key={page}
-                          onClick={() => setTaskPage(page)}
-                          style={{ padding: '5px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: taskPage === page ? '#7c3aed' : '#fff', color: taskPage === page ? '#fff' : '#334155', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}
-                        >
-                          {page}
-                        </button>
-                      ))}
-
-                      <button
-                        onClick={() => setTaskPage(prev => Math.min(prev + 1, totalTaskPages))}
-                        disabled={taskPage === totalTaskPages || totalTaskPages === 0}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: taskPage === totalTaskPages || totalTaskPages === 0 ? '#f8fafc' : '#fff', color: taskPage === totalTaskPages || totalTaskPages === 0 ? '#94a3b8' : '#334155', cursor: taskPage === totalTaskPages || totalTaskPages === 0 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        Next →
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            <EmployeeTasksSection
+              tasks={tasks}
+              title="📋 Financial Tasks Management"
+              subtitle="Manage loan verification, credit underwriting, and KYC tasks assigned by Admin"
+              accentColor="#7c3aed"
+              accentTintBg="#faf5ff"
+              accentTintText="#6b21a8"
+              onUpdateTask={handleTaskAction}
+            />
           )}
 
           {/* SEPARATED LOANS & CREDIT CARDS VIEWS */}
@@ -1107,40 +877,14 @@ export default function FinancialDashboard() {
                 )}
 
                 {/* PAGINATION CONTROLS */}
-                {activeList.length > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, paddingTop: 14, borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: 10 }}>
-                    <span style={{ fontSize: '13px', color: '#64748b' }}>
-                      Showing <strong>{indexOfFirstApp + 1}</strong> to <strong>{Math.min(indexOfLastApp, activeList.length)}</strong> of <strong>{activeList.length}</strong> {activeTab === 'loans' ? 'loan' : 'credit card'} applications
-                    </span>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <button
-                        onClick={() => setAppPage(prev => Math.max(prev - 1, 1))}
-                        disabled={appPage === 1}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: appPage === 1 ? '#f8fafc' : '#fff', color: appPage === 1 ? '#94a3b8' : '#334155', cursor: appPage === 1 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        ← Prev
-                      </button>
-
-                      {Array.from({ length: totalAppPages }, (_, i) => i + 1).map(page => (
-                        <button
-                          key={page}
-                          onClick={() => setAppPage(page)}
-                          style={{ padding: '5px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: appPage === page ? '#2563eb' : '#fff', color: appPage === page ? '#fff' : '#334155', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}
-                        >
-                          {page}
-                        </button>
-                      ))}
-
-                      <button
-                        onClick={() => setAppPage(prev => Math.min(prev + 1, totalAppPages))}
-                        disabled={appPage === totalAppPages || totalAppPages === 0}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: appPage === totalAppPages || totalAppPages === 0 ? '#f8fafc' : '#fff', color: appPage === totalAppPages || totalAppPages === 0 ? '#94a3b8' : '#334155', cursor: appPage === totalAppPages || totalAppPages === 0 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        Next →
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <PaginationControls
+                  currentPage={appPage}
+                  totalItems={activeList.length}
+                  itemsPerPage={appsPerPage}
+                  onPageChange={setAppPage}
+                  itemLabel={activeTab === 'loans' ? 'loan applications' : 'credit card applications'}
+                  accentColor="#2563eb"
+                />
               </div>
             </div>
           )}
@@ -1432,35 +1176,7 @@ export default function FinancialDashboard() {
           )}
 
           {/* WORKLOG VIEW */}
-          {activeTab === 'worklog' && (
-            <div>
-              <div className="greeting-header"><h1 style={{ margin: 0 }}>⏱️ My Work Log History</h1></div>
-              <div className="panel-card" style={{ marginTop: 20 }}>
-                <table className="dash-table">
-                  <thead><tr><th>Date</th><th>Login</th><th>Logout</th><th>Break</th><th>Status</th></tr></thead>
-                  <tbody>
-                    {workLogs && workLogs.length > 0 ? (
-                      workLogs.map(log => (
-                        <tr key={log.id}>
-                          <td><strong>{log.login_time ? new Date(log.login_time).toLocaleDateString('en-IN') : '—'}</strong></td>
-                          <td>{log.login_time ? new Date(log.login_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                          <td>{log.logout_time ? new Date(log.logout_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Active Session'}</td>
-                          <td>{log.break_minutes || 0} mins</td>
-                          <td><span style={{ background: log.status === 'Working' ? '#dcfce7' : '#f1f5f9', color: log.status === 'Working' ? '#15803d' : '#64748b', padding: '3px 8px', borderRadius: 12, fontSize: 11, fontWeight: 600 }}>{log.status || 'Active'}</span></td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan="5" style={{ textAlign: 'center', padding: '35px', color: '#94a3b8' }}>
-                          No past work sessions recorded yet.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          {activeTab === 'worklog' && <EmployeeWorkLogSection workLogs={workLogs} />}
 
         </div>
       </main>
@@ -1703,137 +1419,6 @@ export default function FinancialDashboard() {
                 style={{ padding: '10px 22px', background: '#2563eb', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '13px' }}
               >
                 Close Details
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================= VIEW TASK DETAILS MODAL ================= */}
-      {viewTask && (
-        <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
-          <div className="modal-content" style={{ maxWidth: '600px', width: '92%', borderRadius: '14px', padding: '28px', background: '#fff', boxShadow: '0 10px 30px rgba(0,0,0,0.15)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid #f1f5f9', paddingBottom: '14px', marginBottom: '18px' }}>
-              <div>
-                <span className={`task-status-badge ${viewTask.status.toLowerCase().replace(' ', '-')}`}>
-                  {viewTask.status}
-                </span>
-                <span className={`priority-badge ${(viewTask.priority || 'medium').toLowerCase()}`} style={{ marginLeft: 8 }}>
-                  {viewTask.priority || 'Medium'} Priority
-                </span>
-                <h2 style={{ margin: '10px 0 0', fontSize: '18px', color: '#0f172a' }}>{viewTask.title}</h2>
-              </div>
-              <button
-                onClick={() => setViewTask(null)}
-                style={{ background: 'transparent', border: 'none', fontSize: '22px', cursor: 'pointer', color: '#94a3b8' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', marginBottom: '18px' }}>
-              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px' }}>
-                <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 'bold' }}>ASSIGNED BY</label>
-                <p style={{ margin: '4px 0 0', fontWeight: '600', color: '#334155', fontSize: '14px' }}>{viewTask.assigned_by_name || 'Admin'}</p>
-              </div>
-              <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px' }}>
-                <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 'bold' }}>DUE DATE</label>
-                <p style={{ margin: '4px 0 0', fontWeight: '600', color: '#334155', fontSize: '14px' }}>
-                  {viewTask.due_at ? new Date(viewTask.due_at).toLocaleDateString('en-IN') : 'Today, 05:00 PM'}
-                </p>
-              </div>
-            </div>
-
-            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
-              <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 'bold' }}>TASK SPECIFICATIONS / INSTRUCTIONS</label>
-              <p style={{ margin: '8px 0 0', fontSize: '13.5px', color: '#334155', lineHeight: 1.5 }}>
-                {viewTask.description || 'No detailed instructions provided. Please follow standard operational guidelines.'}
-              </p>
-            </div>
-
-            {viewTask.remarks && (
-              <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
-                <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 'bold' }}>REMARKS / PROCESS NOTES</label>
-                <p style={{ margin: '6px 0 0', fontSize: '13.5px', color: '#334155' }}>{viewTask.remarks}</p>
-              </div>
-            )}
-
-            <div style={{ marginTop: '25px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                {viewTask.status === 'Assigned' && (
-                  <button
-                    onClick={() => {
-                      handleTaskAction(viewTask.id, 'In Progress');
-                      setViewTask(null);
-                    }}
-                    style={{ padding: '9px 18px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '13px' }}
-                  >
-                    Start Task
-                  </button>
-                )}
-                {viewTask.status === 'In Progress' && (
-                  <button
-                    onClick={() => {
-                      const t = viewTask;
-                      setViewTask(null);
-                      setCompleteTaskModal(t);
-                    }}
-                    style={{ padding: '9px 18px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: 'pointer', fontSize: '13px' }}
-                  >
-                    Complete Task
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewTask(null)}
-                style={{ padding: '9px 20px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '8px', fontWeight: 'bold', color: '#334155', cursor: 'pointer', fontSize: '13px' }}
-              >
-                Close Details
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================= COMPLETE TASK WITH REMARKS MODAL ================= */}
-      {completeTaskModal && (
-        <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
-          <div className="modal-content" style={{ maxWidth: '520px', width: '92%', borderRadius: '14px', padding: '26px', background: '#fff', boxShadow: '0 10px 30px rgba(0,0,0,0.15)' }}>
-            <h3 style={{ margin: '0 0 6px', color: '#0f172a', fontSize: '18px' }}>Complete Task</h3>
-            <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: '13px' }}>
-              Add completion remarks or verification findings for: <strong>{completeTaskModal.title}</strong>
-            </p>
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                Completion Remarks / Output Notes
-              </label>
-              <textarea
-                value={taskRemarks}
-                onChange={e => setTaskRemarks(e.target.value)}
-                placeholder="e.g. Verified PAN Card, Aadhaar, and 6-month salary slips. Applicant meets eligibility criteria."
-                rows="4"
-                style={{ width: '100%', padding: '12px', border: '1.5px solid #cbd5e1', borderRadius: '8px', fontSize: '13.5px', outline: 'none', boxSizing: 'border-box' }}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => { setCompleteTaskModal(null); setTaskRemarks(''); }}
-                style={{ padding: '9px 18px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '8px', color: '#475569', cursor: 'pointer', fontWeight: 600, fontSize: '13px' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  handleTaskAction(completeTaskModal.id, 'Completed', taskRemarks);
-                  setCompleteTaskModal(null);
-                  setTaskRemarks('');
-                }}
-                style={{ padding: '9px 20px', background: '#16a34a', border: 'none', borderRadius: '8px', color: '#fff', cursor: 'pointer', fontWeight: 700, fontSize: '13px' }}
-              >
-                ✓ Confirm Completion
               </button>
             </div>
           </div>

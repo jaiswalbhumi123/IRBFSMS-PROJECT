@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../../services/api';
+import { customerService } from '../../services/customerService';
+import { useAuth } from '../../context/AuthContext';
+import { getDocumentUrl } from '../../utils/formatters';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 export default function CustomerDashboard() {
   const navigate = useNavigate();
-  const [customer, setCustomer] = useState(null);
+  const { customerUser, logoutCustomer } = useAuth();
+  const customer = customerUser;
   const [applications, setApplications] = useState([]);
   const [stats, setStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0 });
   const [loading, setLoading] = useState(true);
@@ -14,28 +17,15 @@ export default function CustomerDashboard() {
   const [filterType, setFilterType] = useState('ALL');
   const [selectedApp, setSelectedApp] = useState(null);
 
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('customerUser');
-      if (stored) {
-        setCustomer(JSON.parse(stored));
-      }
-    } catch {
-      // ignore
-    }
-
-    fetchMyApplications();
-  }, []);
-
   const fetchMyApplications = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/customer/my-applications');
-      if (res.data) {
-        const appsList = res.data.applications || (Array.isArray(res.data) ? res.data : []);
+      const data = await customerService.getMyApplications();
+      if (data) {
+        const appsList = data.applications || (Array.isArray(data) ? data : []);
         setApplications(appsList);
-        if (res.data.stats) {
-          setStats(res.data.stats);
+        if (data.stats) {
+          setStats(data.stats);
         } else {
           setStats({
             total: appsList.length,
@@ -53,9 +43,12 @@ export default function CustomerDashboard() {
     }
   };
 
+  useEffect(() => {
+    fetchMyApplications();
+  }, []);
+
   const handleLogout = () => {
-    localStorage.removeItem('customerToken');
-    localStorage.removeItem('customerUser');
+    logoutCustomer();
     toast.info('Logged out from Customer Portal');
     setTimeout(() => {
       navigate('/customer/login');
@@ -472,7 +465,7 @@ export default function CustomerDashboard() {
                         <td style={{ padding: '16px 20px', textAlign: 'center' }}>
                           {app.required_documents ? (
                             <a
-                              href={`http://localhost:5000${app.required_documents}`}
+                              href={getDocumentUrl(app.required_documents)}
                               target="_blank"
                               rel="noreferrer"
                               style={{
@@ -588,7 +581,7 @@ export default function CustomerDashboard() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
                     <span style={{ color: '#64748b' }}>Document:</span>
                     <a
-                      href={`http://localhost:5000${selectedApp.required_documents}`}
+                      href={getDocumentUrl(selectedApp.required_documents)}
                       target="_blank"
                       rel="noreferrer"
                       style={{ color: '#0284c7', fontWeight: '700', textDecoration: 'none' }}

@@ -1,20 +1,35 @@
-import { useEffect, useState } from 'react';
-import api from '../../services/api';
+import { useEffect, useState, useCallback } from 'react';
+import { API_URL } from '../../services/api';
+import { recruitmentService } from '../../services/recruitmentService';
+import { useAuth } from '../../context/AuthContext';
+import { useEmployeeDashboard } from '../../hooks/useEmployeeDashboard';
 import { useNavigate } from 'react-router-dom';
 import EmployeeHeader from '../../components/EmployeeHeader';
 import DailyReportModal from '../../components/DailyReportModal';
+import WfhBanner from '../../components/WfhBanner';
+import EmployeeTasksSection from '../../components/EmployeeTasksSection';
+import EmployeeWorkLogSection from '../../components/EmployeeWorkLogSection';
+import PaginationControls from '../../components/PaginationControls';
+import { getDocumentUrl, exportToCsv } from '../../utils/formatters';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
 import '../../styles/dashboard.css';
 import { toast } from 'react-toastify';
 
 export default function RecruitmentDashboard() {
   const navigate = useNavigate();
+  const { staffToken } = useAuth();
   const [showDailyReportModal, setShowDailyReportModal] = useState(false);
   // ACTIVE VIEW TAB STATE: 'dashboard' | 'jobs' | 'candidates' | 'interviews' | 'tasks' | 'worklog'
   const [activeTab, setActiveTab] = useState('dashboard');
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    data,
+    loading,
+    workLogs,
+    fetchDashboard,
+    fetchWorkLog,
+    handleTaskAction
+  } = useEmployeeDashboard({ pollIntervalMs: 15000 });
 
   // RECRUITMENT METRICS STATE
   const [recruitmentStats, setRecruitmentStats] = useState(null);
@@ -28,11 +43,6 @@ export default function RecruitmentDashboard() {
     interviewStatusData: [],
     weeklyData: []
   });
-
-  // Task Remarks Modal State
-  const [completeTaskModal, setCompleteTaskModal] = useState(null);
-  const [taskRemarks, setTaskRemarks] = useState('');
-  const [taskStatusChoice, setTaskStatusChoice] = useState('Completed');
 
   // 1. JOBS STATE & FILTERS
   const [jobs, setJobs] = useState([]);
@@ -95,13 +105,7 @@ export default function RecruitmentDashboard() {
   // Real-time Push State
   const [isRealtimeConnected, setIsRealtimeConnected] = useState(false);
 
-  // TASKS FILTER STATE
-  const [taskFilter, setTaskFilter] = useState('ALL');
-
-  // WORK LOG STATE
-  const [workLogs, setWorkLogs] = useState([]);
-
-  // Safe Date Helpers
+  // Safe DateTime Helper for Interviews
   const formatDateTime = (val) => {
     if (!val) return 'N/A';
     try {
@@ -112,180 +116,109 @@ export default function RecruitmentDashboard() {
     }
   };
 
-  const formatDate = (val) => {
-    if (!val) return 'N/A';
-    try {
-      const d = new Date(val);
-      return isNaN(d.getTime()) ? 'N/A' : d.toLocaleDateString('en-IN');
-    } catch {
-      return 'N/A';
-    }
-  };
-
-  const formatTime = (val) => {
-    if (!val) return 'N/A';
-    try {
-      const d = new Date(val);
-      return isNaN(d.getTime()) ? 'N/A' : d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return 'N/A';
-    }
-  };
-
-  // Fetch Core Employee Dashboard Data
-  const fetchDashboard = async () => {
-    try {
-      const res = await api.get('/employee/dashboard-data');
-      setData(res.data);
-    } catch (err) {
-      console.error('Failed to load Recruitment dashboard data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // Fetch Recruitment Stats
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
-      const res = await api.get('/candidates/stats');
-      setRecruitmentStats(res.data);
-      if (res.data) {
+      const statsRes = await recruitmentService.getStats();
+      setRecruitmentStats(statsRes);
+      if (statsRes) {
         setStatsData(prev => ({
           ...prev,
-          ...res.data,
-          pipelineData: res.data.pipelineData || [],
-          interviewStatusData: res.data.interviewStatusData || [],
-          weeklyData: res.data.weeklyData || []
+          ...statsRes,
+          pipelineData: statsRes.pipelineData || [],
+          interviewStatusData: statsRes.interviewStatusData || [],
+          weeklyData: statsRes.weeklyData || []
         }));
       }
     } catch (err) {
       console.error('Failed to load recruitment stats:', err);
     }
-  };
+  }, []);
 
   // Fetch Jobs
-  const fetchJobs = async () => {
+  const fetchJobs = useCallback(async () => {
     try {
-      const res = await api.get('/jobs');
-      setJobs(Array.isArray(res.data) ? res.data : []);
+      const jobsData = await recruitmentService.getJobs();
+      setJobs(Array.isArray(jobsData) ? jobsData : []);
     } catch (err) {
       console.error('Failed to fetch jobs:', err);
       setJobs([]);
     }
-  };
+  }, []);
 
   // Fetch Candidates
-
-  const fetchCandidates = async () => {
+  const fetchCandidates = useCallback(async () => {
     try {
-      const res = await api.get('/candidates');
-      setCandidates(Array.isArray(res.data) ? res.data : []);
+      const candidatesData = await recruitmentService.getCandidates();
+      setCandidates(Array.isArray(candidatesData) ? candidatesData : []);
     } catch (err) {
       console.error('Failed to fetch candidates:', err);
       setCandidates([]);
     }
-  };
+  }, []);
 
   // Fetch Interviews
-  const fetchInterviews = async () => {
+  const fetchInterviews = useCallback(async () => {
     try {
-      const res = await api.get('/interviews');
-      setInterviews(Array.isArray(res.data) ? res.data : []);
+      const interviewsData = await recruitmentService.getInterviews();
+      setInterviews(Array.isArray(interviewsData) ? interviewsData : []);
     } catch (err) {
       console.error('Failed to fetch interviews:', err);
       setInterviews([]);
     }
-  };
-
-  // Fetch Work Log
-  const fetchWorkLog = async () => {
-    try {
-      const res = await api.get('/employee/work-log');
-      setWorkLogs(Array.isArray(res.data?.sessions) ? res.data.sessions : []);
-    } catch (err) {
-      console.error('Failed to fetch work logs:', err);
-      setWorkLogs([]);
-    }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchDashboard();
     fetchStats();
     fetchJobs();
     fetchCandidates();
     fetchInterviews();
-    fetchWorkLog();
 
     // ⚡ REAL-TIME PUSH: Server-Sent Events (SSE) for instant millisecond updates
-    const token = localStorage.getItem('token');
     let eventSource = null;
-    try {
-      eventSource = new EventSource(`http://localhost:5000/api/employee/live-stream?token=${token}`);
-      eventSource.onopen = () => {
-        setIsRealtimeConnected(true);
-      };
-      eventSource.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(event.data);
-          if (payload.type !== 'CONNECTED') {
-            fetchDashboard();
-            fetchStats();
-            fetchJobs();
-            fetchCandidates();
-            fetchInterviews();
+    if (staffToken) {
+      try {
+        eventSource = new EventSource(`${API_URL}/employee/live-stream?token=${staffToken}`);
+        eventSource.onopen = () => {
+          setIsRealtimeConnected(true);
+        };
+        eventSource.onmessage = (event) => {
+          try {
+            const payload = JSON.parse(event.data);
+            if (payload.type !== 'CONNECTED') {
+              fetchDashboard();
+              fetchStats();
+              fetchJobs();
+              fetchCandidates();
+              fetchInterviews();
+            }
+          } catch {
+            // parse error ignored
           }
-        } catch (e) {
-          // parse error ignored
-        }
-      };
-      eventSource.onerror = () => {
-        setIsRealtimeConnected(false);
-      };
-    } catch (e) {
-      console.warn('Real-time connection error:', e);
+        };
+        eventSource.onerror = () => {
+          setIsRealtimeConnected(false);
+        };
+      } catch (e) {
+        console.warn('Real-time connection error:', e);
+      }
     }
 
-    // Heartbeat fallback polling every 15s
-    const interval = setInterval(() => {
-      fetchDashboard();
-      fetchStats();
-    }, 15000);
+    // Heartbeat fallback polling every 15s (fetchDashboard is polled inside useEmployeeDashboard)
+    const interval = setInterval(fetchStats, 15000);
 
     return () => {
       clearInterval(interval);
       if (eventSource) eventSource.close();
     };
-  }, []);
-
-  // Update Task Status
-  const handleTaskAction = async (taskId, newStatus, remarks = '') => {
-    try {
-      await api.put(`/employee/tasks/${taskId}/status`, { status: newStatus, remarks });
-      fetchDashboard();
-      toast.success(`Task status updated to ${newStatus}`);
-      if (newStatus === 'Completed') setCompleteTaskModal(null);
-    } catch (err) {
-      console.error('Failed to update task:', err);
-      toast.error('Failed to update task status');
-    }
-  };
-
-  const openCompleteModal = (task) => {
-    let t = task;
-    if (typeof task === 'number' || typeof task === 'string') {
-      t = (tasks || []).find(x => String(x.id) === String(task)) || { id: task, title: 'Task Process & Status' };
-    }
-    setCompleteTaskModal(t);
-    setTaskRemarks(t?.remarks || '');
-    setTaskStatusChoice(t?.status === 'Completed' ? 'Completed' : 'Completed');
-  };
+  }, [staffToken, fetchDashboard, fetchStats, fetchJobs, fetchCandidates, fetchInterviews]);
 
   // 1. Post New Job Vacancy
   const handleCreateJob = async (e) => {
     e.preventDefault();
     setSubmittingJob(true);
     try {
-      await api.post('/jobs', jobForm);
+      await recruitmentService.createJob(jobForm);
       setShowJobModal(false);
       setJobForm({
         title: '',
@@ -312,7 +245,7 @@ export default function RecruitmentDashboard() {
   const handleToggleJobStatus = async (jobId, currentStatus) => {
     const newStatus = currentStatus === 'Active' ? 'Closed' : 'Active';
     try {
-      await api.put(`/jobs/${jobId}/status`, { status: newStatus });
+      await recruitmentService.toggleJobStatus(jobId, newStatus);
       fetchJobs();
       fetchStats();
       toast.success(`Job marked as ${newStatus}`);
@@ -341,9 +274,7 @@ export default function RecruitmentDashboard() {
         formData.append('resume_link', candidateForm.resume_link);
       }
 
-      await api.post('/candidates', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      await recruitmentService.createCandidate(formData);
 
       setShowCandidateModal(false);
       setResumeFile(null);
@@ -373,9 +304,7 @@ export default function RecruitmentDashboard() {
     const formData = new FormData();
     formData.append('resume', file);
     try {
-      await api.post(`/candidates/${candidateId}/resume`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      await recruitmentService.uploadCandidateResume(candidateId, formData);
       toast.success('Resume uploaded successfully!');
       fetchCandidates();
     } catch (err) {
@@ -386,7 +315,7 @@ export default function RecruitmentDashboard() {
   // Update Candidate Status & Trigger Automated Email
   const handleCandidateStatusChange = async (id, newStatus) => {
     try {
-      await api.put(`/candidates/${id}/status`, { status: newStatus });
+      await recruitmentService.updateCandidateStatus(id, newStatus);
       fetchCandidates();
       fetchStats();
       if (newStatus === 'Interview Scheduled') {
@@ -417,7 +346,7 @@ export default function RecruitmentDashboard() {
     e.preventDefault();
     setSubmittingInterview(true);
     try {
-      await api.post('/interviews', interviewForm);
+      await recruitmentService.scheduleInterview(interviewForm);
       setShowInterviewModal(false);
       setInterviewForm({ candidate_id: '', job_id: '', interview_date: '', interviewer_name: '' });
       fetchInterviews();
@@ -435,7 +364,7 @@ export default function RecruitmentDashboard() {
   const handleDeleteJob = async (id) => {
     if (window.confirm("Are you sure you want to delete this job?")) {
       try {
-        await api.delete(`/jobs/${id}`);
+        await recruitmentService.deleteJob(id);
         fetchJobs();
         toast.success('Job deleted successfully!');
       } catch (err) {
@@ -448,7 +377,7 @@ export default function RecruitmentDashboard() {
   const handleUpdateJob = async (e) => {
     e.preventDefault();
     try {
-      await api.put(`/jobs/${editingJob.id}`, editingJob);
+      await recruitmentService.updateJob(editingJob.id, editingJob);
       setEditingJob(null);
       fetchJobs();
       toast.success('Job updated successfully!');
@@ -461,7 +390,7 @@ export default function RecruitmentDashboard() {
   const handleDeleteCandidate = async (id) => {
     if (window.confirm("Are you sure you want to delete this candidate?")) {
       try {
-        await api.delete(`/candidates/${id}`);
+        await recruitmentService.deleteCandidate(id);
         fetchCandidates();
         toast.success('Candidate deleted successfully!');
       } catch (err) {
@@ -474,7 +403,7 @@ export default function RecruitmentDashboard() {
   const handleUpdateCandidate = async (e) => {
     e.preventDefault();
     try {
-      await api.put(`/candidates/${editingCandidate.id}`, editingCandidate);
+      await recruitmentService.updateCandidate(editingCandidate.id, editingCandidate);
       setEditingCandidate(null);
       fetchCandidates();
       toast.success('Candidate updated successfully!');
@@ -486,7 +415,7 @@ export default function RecruitmentDashboard() {
   // Update Interview Status (Scheduled / Completed / Selected / Rejected / On Hold)
   const handleInterviewStatusChange = async (id, newStatus) => {
     try {
-      await api.put(`/interviews/${id}/status`, { status: newStatus });
+      await recruitmentService.updateInterviewStatus(id, newStatus);
       fetchInterviews();
       fetchCandidates();
       fetchStats();
@@ -563,22 +492,15 @@ export default function RecruitmentDashboard() {
     }
     const headers = ['Name', 'Email', 'Phone', 'Applied Position', 'Qualification', 'Experience', 'Status'];
     const rows = filteredCandidates.map(c => [
-      `"${(c.name || '').replace(/"/g, '""')}"`,
-      `"${(c.email || '').replace(/"/g, '""')}"`,
-      `"${(c.phone || '').replace(/"/g, '""')}"`,
-      `"${(c.job_title || '').replace(/"/g, '""')}"`,
-      `"${(c.qualification || '').replace(/"/g, '""')}"`,
-      `"${(c.experience || '').replace(/"/g, '""')}"`,
-      `"${(c.status || '').replace(/"/g, '""')}"`
+      c.name || '',
+      c.email || '',
+      c.phone || '',
+      c.job_title || '',
+      c.qualification || '',
+      c.experience || '',
+      c.status || ''
     ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `candidates_export_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    exportToCsv(`candidates_export_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
     toast.success('Candidates list exported to CSV successfully!');
   };
 
@@ -596,12 +518,6 @@ export default function RecruitmentDashboard() {
   const filteredInterviews = safeInterviews.filter(i => {
     if (interviewStatusFilter === 'ALL') return true;
     return i.status === interviewStatusFilter;
-  });
-
-  // Filtered Tasks
-  const filteredTasks = (tasks || []).filter(t => {
-    if (taskFilter === 'ALL') return true;
-    return t.status === taskFilter;
   });
 
   return (
@@ -681,91 +597,7 @@ export default function RecruitmentDashboard() {
         <div className="dash-content" style={{ paddingTop: activeTab === 'dashboard' ? '18px' : '30px' }}>
 
           {/* WFH STATUS BANNER */}
-          {wfh && wfh.status === 'Approved' && (
-            <div style={{
-              background: '#f0fdf4',
-              border: '1px solid #86efac',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: '0 2px 6px rgba(22,101,52,0.06)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>🏠</span>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ color: '#166534', fontSize: '14px' }}>Work From Home Approved</strong>
-                    <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
-                      Active {wfh.days_count ? `(${wfh.days_count} Days)` : ''}
-                    </span>
-                  </div>
-                  <p style={{ margin: '3px 0 0', color: '#15803d', fontSize: '13px' }}>
-                    Dates: <strong>{new Date(wfh.start_date).toLocaleDateString('en-IN')}</strong> to <strong>{new Date(wfh.end_date).toLocaleDateString('en-IN')}</strong>
-                    {wfh.admin_remarks ? ` • Note from Admin: "${wfh.admin_remarks}"` : ' • Please maintain high productivity and ensure all daily deliverables are submitted.'}
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#16a34a', color: '#fff', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}>
-                ✓ Authorized
-              </span>
-            </div>
-          )}
-
-          {wfh && wfh.status === 'Pending' && (
-            <div style={{
-              background: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: '0 2px 6px rgba(180,83,9,0.06)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>⏳</span>
-                <div>
-                  <strong style={{ color: '#92400e', fontSize: '14px' }}>WFH Application Under Review</strong>
-                  <p style={{ margin: '3px 0 0', color: '#b45309', fontSize: '13px' }}>
-                    Your request for <strong>{new Date(wfh.start_date).toLocaleDateString('en-IN')}</strong> to <strong>{new Date(wfh.end_date).toLocaleDateString('en-IN')}</strong> is awaiting Admin approval.
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#fef3c7', color: '#92400e', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700, border: '1px solid #fde68a' }}>
-                Pending Approval
-              </span>
-            </div>
-          )}
-
-          {wfh && wfh.status === 'Rejected' && (
-            <div style={{
-              background: '#fef2f2',
-              border: '1px solid #fca5a5',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>❌</span>
-                <div>
-                  <strong style={{ color: '#991b1b', fontSize: '14px' }}>WFH Application Not Approved</strong>
-                  <p style={{ margin: '3px 0 0', color: '#b91c1c', fontSize: '13px' }}>
-                    {wfh.admin_remarks ? `Admin Remarks: "${wfh.admin_remarks}"` : 'Please report to the office as per normal working schedule.'}
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#fee2e2', color: '#991b1b', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}>
-                Rejected
-              </span>
-            </div>
-          )}
+          <WfhBanner wfh={wfh} session={session} />
 
           {/* ================= VIEW 1: RECRUITMENT DASHBOARD (CASE STUDY SPEC) ================= */}
           {activeTab === 'dashboard' && (
@@ -847,7 +679,7 @@ export default function RecruitmentDashboard() {
                                 style={{ cursor: 'pointer' }}
                                 onClick={() => {
                                   if (t.status === 'Assigned') handleTaskAction(t.id, 'In Progress');
-                                  else if (t.status === 'In Progress') openCompleteModal(t.id);
+                                  else if (t.status === 'In Progress') setActiveTab('tasks');
                                 }}
                                 title={t.status === 'In Progress' ? 'Click to complete' : t.status === 'Assigned' ? 'Click to start' : 'Completed'}
                               >
@@ -1364,7 +1196,7 @@ export default function RecruitmentDashboard() {
                             {c.resume_link ? (
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <a
-                                  href={c.resume_link.startsWith('http') ? c.resume_link : `http://localhost:5000${c.resume_link}`}
+                                  href={getDocumentUrl(c.resume_link)}
                                   target="_blank"
                                   rel="noreferrer"
                                   style={{ color: '#2563eb', fontWeight: 600, fontSize: 12.5, textDecoration: 'underline' }}
@@ -1453,40 +1285,14 @@ export default function RecruitmentDashboard() {
                 )}
 
                 {/* PAGINATION CONTROLS */}
-                {filteredCandidates.length > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, paddingTop: 14, borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: 10 }}>
-                    <span style={{ fontSize: '13px', color: '#64748b' }}>
-                      Showing <strong>{indexOfFirstItem + 1}</strong> to <strong>{Math.min(indexOfLastItem, filteredCandidates.length)}</strong> of <strong>{filteredCandidates.length}</strong> candidates
-                    </span>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <button
-                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                        disabled={currentPage === 1}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: currentPage === 1 ? '#f8fafc' : '#fff', color: currentPage === 1 ? '#94a3b8' : '#334155', cursor: currentPage === 1 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        ← Prev
-                      </button>
-
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                        <button
-                          key={page}
-                          onClick={() => setCurrentPage(page)}
-                          style={{ padding: '5px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: currentPage === page ? '#2563eb' : '#fff', color: currentPage === page ? '#fff' : '#334155', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}
-                        >
-                          {page}
-                        </button>
-                      ))}
-
-                      <button
-                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                        disabled={currentPage === totalPages}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: currentPage === totalPages ? '#f8fafc' : '#fff', color: currentPage === totalPages ? '#94a3b8' : '#334155', cursor: currentPage === totalPages ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        Next →
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <PaginationControls
+                  currentPage={currentPage}
+                  totalItems={filteredCandidates.length}
+                  itemsPerPage={itemsPerPage}
+                  onPageChange={setCurrentPage}
+                  itemLabel="candidates"
+                  accentColor="#2563eb"
+                />
               </div>
             </div>
           )}
@@ -1592,95 +1398,19 @@ export default function RecruitmentDashboard() {
 
           {/* ================= VIEW 5: MY TASKS ================= */}
           {activeTab === 'tasks' && (
-            <div>
-              <div className="greeting-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h1 style={{ margin: 0 }}>📋 My Assigned Tasks</h1>
-                  <p style={{ margin: '4px 0 0', color: '#64748b' }}>HR and Recruitment operational tasks assigned by Admin</p>
-                </div>
-                <div style={{ display: 'flex', gap: 8, background: '#e2e8f0', padding: 4, borderRadius: 8 }}>
-                  {['ALL', 'In Progress', 'Assigned', 'Completed'].map(tab => (
-                    <button
-                      key={tab}
-                      onClick={() => setTaskFilter(tab)}
-                      style={{ padding: '6px 14px', border: 'none', borderRadius: 6, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: taskFilter === tab ? '#2563eb' : 'transparent', color: taskFilter === tab ? '#ffffff' : '#475569' }}
-                    >
-                      {tab}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="panel-card">
-                <div className="panel-title"><span>Tasks List ({filteredTasks.length})</span></div>
-                {filteredTasks.length === 0 ? (
-                  <p style={{ color: '#94a3b8', textAlign: 'center', padding: 35 }}>No tasks found in "{taskFilter}".</p>
-                ) : (
-                  <table className="dash-table">
-                    <thead>
-                      <tr><th>Task Name & Details</th><th>Assigned By</th><th>Priority</th><th>Status</th><th>Action</th></tr>
-                    </thead>
-                    <tbody>
-                      {filteredTasks.map(t => (
-                        <tr key={t.id}>
-                          <td>
-                            <strong style={{ fontSize: 14, color: '#0f172a' }}>{t.title}</strong>
-                            <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>{t.description || 'No description provided'}</div>
-                          </td>
-                          <td>{t.assigned_by_name || 'Admin'}</td>
-                          <td><span className={`priority-badge ${(t.priority || 'medium').toLowerCase()}`}>{t.priority}</span></td>
-                          <td><span className={`task-status-badge ${(t.status || 'Assigned').toLowerCase().replace(' ', '-')}`}>{t.status}</span></td>
-                          <td>
-                            {t.status === 'Assigned' && <button onClick={() => handleTaskAction(t.id, 'In Progress')} className="btn-action-task start">Start Working</button>}
-                            {t.status === 'In Progress' && <button onClick={() => openCompleteModal(t.id)} className="btn-action-task complete">Mark Completed</button>}
-                            {t.status === 'Completed' && <span style={{ color: '#16a34a', fontWeight: 700, fontSize: 13 }}>✓ Done</span>}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
+            <EmployeeTasksSection
+              tasks={tasks}
+              title="📋 My Assigned Tasks"
+              subtitle="HR and Recruitment operational tasks assigned by Admin"
+              accentColor="#2563eb"
+              accentTintBg="#eff6ff"
+              accentTintText="#1e40af"
+              onUpdateTask={handleTaskAction}
+            />
           )}
 
           {/* ================= VIEW 6: WORK LOG ================= */}
-          {activeTab === 'worklog' && (
-            <div>
-              <div className="greeting-header">
-                <h1>⏱️ My Work Log History</h1>
-                <p>Your recorded work hours, break times, and completed sessions</p>
-              </div>
-
-              <div className="panel-card">
-                <div className="panel-title"><span>Session Records</span></div>
-                {safeWorkLogs.length === 0 ? (
-                  <p style={{ color: '#94a3b8', textAlign: 'center', padding: 35 }}>No past sessions found.</p>
-                ) : (
-                  <table className="dash-table">
-                    <thead>
-                      <tr><th>Date</th><th>Login Time</th><th>Logout Time</th><th>Break Minutes</th><th>Status</th></tr>
-                    </thead>
-                    <tbody>
-                      {safeWorkLogs.map(log => (
-                        <tr key={log.id}>
-                          <td><strong>{formatDate(log.login_time)}</strong></td>
-                          <td>{formatTime(log.login_time)}</td>
-                          <td>{log.logout_time ? formatTime(log.logout_time) : 'In Progress'}</td>
-                          <td>{log.break_minutes || 0} mins</td>
-                          <td>
-                            <span style={{ background: log.status === 'Working' ? '#dcfce7' : '#f1f5f9', color: log.status === 'Working' ? '#15803d' : '#64748b', padding: '3px 8px', borderRadius: 12, fontSize: 11, fontWeight: 600 }}>
-                              {log.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          )}
+          {activeTab === 'worklog' && <EmployeeWorkLogSection workLogs={safeWorkLogs} />}
 
         </div>
       </main>
@@ -1981,116 +1711,6 @@ export default function RecruitmentDashboard() {
           </div>
         </div>
       )}
-
-      {/* MODAL: TASK ACTIVITY & PROCESS UPDATE */}
-      {completeTaskModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(4px)' }}>
-          <div style={{ background: '#fff', borderRadius: 16, width: '100%', maxWidth: 480, padding: 28, boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
-              <div>
-                <h2 style={{ fontSize: 19, margin: 0, color: '#0f172a', fontWeight: 700 }}>Task Activity & Process Update</h2>
-                <p style={{ color: '#64748b', fontSize: 13, margin: '4px 0 0' }}>
-                  Update kya work chal raha hai, kya process hai, ya completed summary.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCompleteTaskModal(null)}
-                style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#94a3b8' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', marginBottom: 16 }}>
-              <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600, textTransform: 'uppercase' }}>Selected Task</div>
-              <strong style={{ fontSize: '13.5px', color: '#0f172a' }}>{completeTaskModal.title}</strong>
-            </div>
-
-            <div style={{ marginBottom: 14 }}>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
-                Work Status *
-              </label>
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => setTaskStatusChoice('In Progress')}
-                  style={{
-                    flex: 1,
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: taskStatusChoice === 'In Progress' ? '2px solid #2563eb' : '1px solid #cbd5e1',
-                    background: taskStatusChoice === 'In Progress' ? '#eff6ff' : '#ffffff',
-                    color: taskStatusChoice === 'In Progress' ? '#1d4ed8' : '#475569',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  🔄 In Progress (Ongoing)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTaskStatusChoice('Completed')}
-                  style={{
-                    flex: 1,
-                    padding: '8px 12px',
-                    borderRadius: 8,
-                    border: taskStatusChoice === 'Completed' ? '2px solid #16a34a' : '1px solid #cbd5e1',
-                    background: taskStatusChoice === 'Completed' ? '#f0fdf4' : '#ffffff',
-                    color: taskStatusChoice === 'Completed' ? '#15803d' : '#475569',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  ✅ Completed (Work Done)
-                </button>
-              </div>
-            </div>
-
-            <div style={{ marginBottom: 20 }}>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
-                Work Process / Details / Remarks *
-              </label>
-              <textarea 
-                rows="4" 
-                value={taskRemarks} 
-                onChange={(e) => setTaskRemarks(e.target.value)}
-                placeholder={taskStatusChoice === 'Completed' ? "e.g. Screened 10 resumes, shortlisted 4 candidates for interview round..." : "e.g. Currently reviewing technical portfolios & calling candidate 3..."}
-                style={{ width: '100%', padding: 12, border: '1.5px solid #cbd5e1', borderRadius: 8, fontSize: 13.5, boxSizing: 'border-box' }}
-              />
-            </div>
-            
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button 
-                type="button" 
-                onClick={() => setCompleteTaskModal(null)} 
-                style={{ flex: 1, padding: 11, background: '#f1f5f9', color: '#475569', border: 'none', borderRadius: 8, fontWeight: 600, cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button 
-                type="button"
-                onClick={() => handleTaskAction(completeTaskModal.id, taskStatusChoice, taskRemarks)} 
-                style={{ 
-                  flex: 1.5, 
-                  padding: 11, 
-                  background: taskStatusChoice === 'Completed' ? '#16a34a' : '#2563eb', 
-                  color: '#fff', 
-                  border: 'none', 
-                  borderRadius: 8, 
-                  fontWeight: 700, 
-                  cursor: 'pointer' 
-                }}
-              >
-                {taskStatusChoice === 'Completed' ? 'Mark Completed & Save' : 'Update Process Activity'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
 
       {/* DAILY REPORT MODAL FROM SIDEBAR */}
       <DailyReportModal

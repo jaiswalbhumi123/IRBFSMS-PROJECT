@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../../services/api';
+import { authService } from '../../services/authService';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
@@ -29,8 +29,8 @@ export default function CustomerRegister() {
 
     setLoading(true);
     try {
-      const res = await api.post('/customer/register', formData);
-      toast.success(res.data?.message || 'Registration successful! Please sign in.');
+      const data = await authService.customerRegister(formData);
+      toast.success(data?.message || 'Registration successful! Please sign in.');
       setTimeout(() => {
         navigate('/customer/login');
       }, 1200);

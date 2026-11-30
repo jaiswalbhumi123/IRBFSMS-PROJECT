@@ -34,8 +34,8 @@ router.post('/break/end', endBreak);
 router.put('/tasks/:id/status', updateTaskStatus);
 router.post('/daily-report', submitDailyReport);
 router.get('/work-log', getWorkLog);
-router.get('/my-wfh-status', protect, getMyWfhStatus);
-router.post('/apply-wfh', protect, applyWfh);
+router.get('/my-wfh-status', getMyWfhStatus);
+router.post('/apply-wfh', applyWfh);
 
 
 module.exports = router;

@@ -78,6 +78,12 @@ exports.updateTaskStatus = async (req, res) => {
       [taskId, userId, task[0].status, status, null]
     );
 
+    try {
+      broadcastEvent('TASK_UPDATED', { taskId, status });
+    } catch (e) {
+      console.warn('Realtime broadcast warning:', e.message);
+    }
+
     res.json({ message: `Task marked as ${status}` });
   } catch (err) {
     console.error('updateTaskStatus error:', err);

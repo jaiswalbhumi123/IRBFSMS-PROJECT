@@ -1,12 +1,12 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import { adminService } from '../../services/adminService';
+import { useAuth } from '../../context/AuthContext';
+import { formatDate, formatTime, getLocalTodayDate, exportToCsv } from '../../utils/formatters';
 import { toast } from 'react-toastify';
 import '../../styles/dashboard.css';
 import {
   ResponsiveContainer,
-  LineChart,
-  Line,
   BarChart,
   Bar,
   PieChart,
@@ -27,15 +27,10 @@ export default function AdminDashboard() {
   // Active Tab State: 'overview' (Screen 2) | 'monitor' (Screen 9) | 'wfh' (Screen 11) | 'reports' (Screen 13) | 'users' (Screen 12) | 'departments' | 'tasks'
   const [activeTab, setActiveTab] = useState('overview');
 
-  // Logged-in admin user
-  const user = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem('user') || '{}');
-    } catch {
-      return {};
-    }
-  }, []);
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Logged-in admin user from AuthContext
+  const { staffUser, logoutStaff } = useAuth();
+  const user = staffUser || {};
+  const todayStr = getLocalTodayDate();
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const isToday = selectedDate === todayStr;
 
@@ -50,9 +45,9 @@ export default function AdminDashboard() {
       const fetchLiveDetails = async (showLoading = false) => {
         if (showLoading && !empDetails) setLoadingDetails(true);
         try {
-          const res = await api.get(`/admin/employee/${selectedEmp}?date=${selectedDate}`);
-          if (res.data) {
-            setEmpDetails(res.data);
+          const data = await adminService.getEmployeeProfile(selectedEmp, selectedDate);
+          if (data) {
+            setEmpDetails(data);
           }
         } catch (err) {
           console.error('Failed to load employee details:', err);
@@ -78,7 +73,7 @@ export default function AdminDashboard() {
 
   // ================= 1. LIVE MONITOR & STATS STATE (Screen 9) =================
   const [employees, setEmployees] = useState([]);
-  const [stats, setStats] = useState({ working: 0, onBreak: 0, loggedOut: 0, totalEmployees: 0 });
+  const [stats, setStats] = useState({ working: 0, onBreak: 0, loggedOut: 0, totalEmployees: 0, wfhToday: 0 });
 
   // ================= 2. OVERVIEW & RECHARTS STATE (Screen 2) =================
   const [overviewData, setOverviewData] = useState({
@@ -116,14 +111,6 @@ export default function AdminDashboard() {
   const [showWfhModal, setShowWfhModal] = useState(false);
   const [wfhForm, setWfhForm] = useState({ user_id: '', start_date: '', end_date: '', reason: '' });
   const [submittingWfh, setSubmittingWfh] = useState(false);
-  const fetchEmployeesForwfh = async () => {
-    try {
-      const Res = await api.get('/admin/employees');
-      setUsersList(Res.data);
-    } catch (err) {
-      console.error( err);
-    }
-  };
 
   // ================= 4. REPORTS & ANALYTICS STATE (Screen 13) =================
   const [reportsData, setReportsData] = useState({
@@ -161,13 +148,13 @@ export default function AdminDashboard() {
   const fetchLiveMonitorData = async (dateOverride) => {
     try {
       const targetDate = dateOverride !== undefined ? dateOverride : selectedDate;
-      const [empRes, statsRes] = await Promise.all([
-        api.get(`/admin/live-employees?date=${targetDate}`),
-        api.get(`/admin/stats?date=${targetDate}`)
+      const [empData, statsData] = await Promise.all([
+        adminService.getLiveEmployees(targetDate),
+        adminService.getMonitorStats(targetDate)
       ]);
-      setEmployees(Array.isArray(empRes.data) ? empRes.data : []);
-      if (statsRes.data) {
-        setStats(statsRes.data);
+      setEmployees(Array.isArray(empData) ? empData : []);
+      if (statsData) {
+        setStats(statsData);
       }
     } catch (err) {
       console.error('Failed to fetch live monitor:', err);
@@ -176,9 +163,9 @@ export default function AdminDashboard() {
 
   const fetchOverviewData = async () => {
     try {
-      const res = await api.get('/admin/overview-charts');
-      if (res.data) {
-        setOverviewData(res.data);
+      const data = await adminService.getOverviewCharts();
+      if (data) {
+        setOverviewData(data);
       }
     } catch (err) {
       console.error('Failed to fetch overview charts:', err);
@@ -187,8 +174,8 @@ export default function AdminDashboard() {
 
   const fetchWfhRequests = async () => {
     try {
-      const res = await api.get('/admin/wfh-requests');
-      setWfhRequests(Array.isArray(res.data) ? res.data : []);
+      const data = await adminService.getWfhRequests();
+      setWfhRequests(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to fetch WFH requests:', err);
     }
@@ -196,9 +183,9 @@ export default function AdminDashboard() {
 
   const fetchReportsData = async () => {
     try {
-      const res = await api.get('/admin/reports-analytics');
-      if (res.data) {
-        setReportsData(res.data);
+      const data = await adminService.getReportsAnalytics();
+      if (data) {
+        setReportsData(data);
       }
     } catch (err) {
       console.error('Failed to fetch reports:', err);
@@ -207,8 +194,8 @@ export default function AdminDashboard() {
 
   const fetchUsers = async () => {
     try {
-      const res = await api.get('/admin/users');
-      setUsersList(Array.isArray(res.data) ? res.data : []);
+      const data = await adminService.getUsers();
+      setUsersList(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to fetch users:', err);
     }
@@ -246,7 +233,7 @@ export default function AdminDashboard() {
   const handleCreateUser = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/admin/users', userForm);
+      await adminService.createUser(userForm);
       toast.success('User added successfully!');
       setShowUserModal(false);
       setUserForm({ name: '', email: '', password: '', role: 'Employee', module: 'Recruitment' });
@@ -263,7 +250,7 @@ export default function AdminDashboard() {
     if (remark === null) return; // User cancelled prompt
 
     try {
-      await api.put(`/admin/wfh-requests/${id}`, { status, admin_remarks: remark });
+      await adminService.updateWfhStatus(id, { status, admin_remarks: remark });
       toast.success(`WFH request marked as ${status}!`);
       fetchWfhRequests();
       fetchOverviewData();
@@ -277,7 +264,7 @@ export default function AdminDashboard() {
     e.preventDefault();
     setSubmittingWfh(true);
     try {
-      await api.post('/admin/wfh-requests', wfhForm);
+      await adminService.createWfhRequest(wfhForm);
       toast.success('WFH request submitted successfully!');
       setShowWfhModal(false);
       setWfhForm({ user_id: '', start_date: '', end_date: '', reason: '' });
@@ -298,24 +285,17 @@ export default function AdminDashboard() {
     }
     const headers = ['Department', 'Headcount', 'Work Hours', 'Break Hours', 'Completed Tasks', 'Total Tasks', 'Attendance Rate', 'Efficiency', 'Status'];
     const rows = reportsData.departmentSummary.map(d => [
-      `"${d.department}"`,
+      d.department,
       d.headcount,
       d.workHours,
       d.breakHours,
       d.completedTasks,
       d.totalTasks,
-      `"${d.attendanceRate}%"`,
-      `"${d.efficiency}"`,
-      `"${d.status}"`
+      `${d.attendanceRate}%`,
+      d.efficiency,
+      d.status
     ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `executive_workforce_report_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    exportToCsv(`executive_workforce_report_${getLocalTodayDate()}.csv`, headers, rows);
     toast.success('Report exported to CSV successfully!');
   };
 
@@ -326,13 +306,9 @@ export default function AdminDashboard() {
 
   // 6. Logout
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    logoutStaff();
     navigate('/login');
   };
-
-  const formatTime = (dt) => dt ? new Date(dt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
-  const formatDate = (dt) => dt ? new Date(dt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 
   // Filtered WFH requests
   const filteredWfh = (wfhRequests || []).filter(r => {
@@ -384,7 +360,7 @@ export default function AdminDashboard() {
           </a>
           <a
             className={activeTab === 'reports' ? 'active' : ''}
-            onClick={() => { setActiveTab('reports'); fetchReportsAnalytics(); }}
+            onClick={() => { setActiveTab('reports'); fetchReportsData(); }}
           >
             📈 Reports & Analytics
           </a>
@@ -995,6 +971,7 @@ export default function AdminDashboard() {
                   <th style={{ padding: '14px 16px' }}>Employee & Department</th>
                   <th style={{ padding: '14px 16px' }}>WFH Schedule (Dates)</th>
                   <th style={{ padding: '14px 16px' }}>Duration</th>
+                  <th style={{ padding: '14px 16px' }}>Login & Logout Time</th>
                   <th style={{ padding: '14px 16px' }}>Reason & Justification</th>
                   <th style={{ padding: '14px 16px' }}>Status</th>
                   <th style={{ padding: '14px 16px' }}>Admin Decision & Actions</th>
@@ -1003,7 +980,7 @@ export default function AdminDashboard() {
               <tbody>
                 {filteredWfh.length === 0 ? (
                   <tr>
-                    <td colSpan="6" style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
+                    <td colSpan="7" style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
                       No WFH requests found matching the "{wfhFilter}" filter.
                     </td>
                   </tr>
@@ -1011,7 +988,14 @@ export default function AdminDashboard() {
                   filteredWfh.map(req => (
                     <tr key={req.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '13.5px' }}>
                       <td style={{ padding: '14px 16px' }}>
-                        <strong style={{ color: '#0f172a' }}>{req.employee_name || 'Staff Member'}</strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong style={{ color: '#0f172a' }}>{req.employee_name || 'Staff Member'}</strong>
+                          {req.is_wfh_today && (
+                            <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 7px', borderRadius: 10, fontSize: 10.5, fontWeight: 700 }}>
+                              🏠 Active Today
+                            </span>
+                          )}
+                        </div>
                         <div style={{ fontSize: '12px', color: '#64748b' }}>{req.employee_email}</div>
                         <span style={{ fontSize: '11px', background: '#eff6ff', color: '#1e40af', padding: '1px 6px', borderRadius: 4, fontWeight: 600, display: 'inline-block', marginTop: 2 }}>
                           {req.department || 'General'}
@@ -1031,6 +1015,29 @@ export default function AdminDashboard() {
                         <span style={{ fontWeight: 700, color: '#4338ca', background: '#e0e7ff', padding: '3px 8px', borderRadius: 6, fontSize: 12 }}>
                           {req.days_count || 1} Day(s)
                         </span>
+                      </td>
+
+                      <td style={{ padding: '14px 16px' }}>
+                        {req.wfh_login_time ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '12px' }}>
+                            <span style={{ color: '#15803d', fontWeight: 700 }}>
+                              🟢 Login: {formatTime(req.wfh_login_time)}
+                            </span>
+                            {req.wfh_logout_time ? (
+                              <span style={{ color: '#b91c1c', fontWeight: 600 }}>
+                                🔴 Logout: {formatTime(req.wfh_logout_time)}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#2563eb', fontWeight: 600 }}>
+                                ● {req.wfh_session_status === 'Break' ? 'On Break' : 'Active Now'}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: '12px', color: '#94a3b8', fontStyle: 'italic' }}>
+                            Not logged in yet
+                          </span>
+                        )}
                       </td>
 
                       <td style={{ padding: '14px 16px', maxWidth: 300 }}>
@@ -1166,26 +1173,34 @@ export default function AdminDashboard() {
           </div>
 
           {/* STATS CARDS */}
-          <div style={{ display: 'flex', gap: '20px', marginBottom: '25px' }}>
-            <div style={{ flex: 1, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #16a34a' }}>
+          <div style={{ display: 'flex', gap: '16px', marginBottom: '25px', flexWrap: 'wrap' }}>
+            <div style={{ flex: 1, minWidth: 165, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #16a34a' }}>
               <h3 style={{ margin: 0, fontSize: '26px', color: '#0f172a', fontWeight: 700 }}>{stats.working}</h3>
               <p style={{ margin: '3px 0 0', color: '#64748b', fontSize: '13px', fontWeight: 500 }}>
                 {isToday ? 'Active Working Now' : 'Attended / Logged In'}
               </p>
             </div>
-            <div style={{ flex: 1, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #f59e0b' }}>
+            <div style={{ flex: 1, minWidth: 165, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #0ea5e9' }}>
+              <h3 style={{ margin: 0, fontSize: '26px', color: '#0369a1', fontWeight: 700 }}>
+                {stats.wfhToday ?? (employees || []).filter(e => e.is_wfh).length}
+              </h3>
+              <p style={{ margin: '3px 0 0', color: '#64748b', fontSize: '13px', fontWeight: 500 }}>
+                🏠 Working From Home
+              </p>
+            </div>
+            <div style={{ flex: 1, minWidth: 165, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #f59e0b' }}>
               <h3 style={{ margin: 0, fontSize: '26px', color: '#0f172a', fontWeight: 700 }}>{stats.onBreak}</h3>
               <p style={{ margin: '3px 0 0', color: '#64748b', fontSize: '13px', fontWeight: 500 }}>
                 {isToday ? 'On Official Break' : 'Took Official Break'}
               </p>
             </div>
-            <div style={{ flex: 1, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #ef4444' }}>
+            <div style={{ flex: 1, minWidth: 165, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #ef4444' }}>
               <h3 style={{ margin: 0, fontSize: '26px', color: '#0f172a', fontWeight: 700 }}>{stats.loggedOut}</h3>
               <p style={{ margin: '3px 0 0', color: '#64748b', fontSize: '13px', fontWeight: 500 }}>
                 {isToday ? 'Logged Out / Idle' : 'Absent / Not Logged In'}
               </p>
             </div>
-            <div style={{ flex: 1, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #2563eb' }}>
+            <div style={{ flex: 1, minWidth: 165, background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderLeft: '4px solid #2563eb' }}>
               <h3 style={{ margin: 0, fontSize: '26px', color: '#0f172a', fontWeight: 700 }}>{stats.totalEmployees}</h3>
               <p style={{ margin: '3px 0 0', color: '#64748b', fontSize: '13px', fontWeight: 500 }}>Total Registered Staff</p>
             </div>
@@ -1218,14 +1233,15 @@ export default function AdminDashboard() {
                 <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', fontSize: '12.5px' }}>
                   <th style={{ padding: '12px 14px' }}>Employee</th>
                   <th style={{ padding: '12px 14px' }}>Department</th>
-                  <th style={{ padding: '12px 14px' }}>{isToday ? 'Current Activity Status' : 'Status on Date'}</th>
-                  <th style={{ padding: '12px 14px' }}>Login Timestamp</th>
+                  <th style={{ padding: '12px 14px' }}>{isToday ? 'Current Activity & Work Mode' : 'Status & Mode on Date'}</th>
+                  <th style={{ padding: '12px 14px' }}>Login Time</th>
+                  <th style={{ padding: '12px 14px' }}>Logout Time</th>
                   <th style={{ padding: '12px 14px' }}>{isToday ? "Today's Current Task" : "Task Activity on Date"}</th>
                 </tr>
               </thead>
               <tbody>
                 {(employees || []).length === 0 ? (
-                  <tr><td colSpan="5" style={{ textAlign: 'center', padding: '30px', color: '#94a3b8' }}>No employees registered</td></tr>
+                  <tr><td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: '#94a3b8' }}>No employees registered</td></tr>
                 ) : (
                   (employees || []).map(emp => (
                     <tr 
@@ -1240,6 +1256,9 @@ export default function AdminDashboard() {
                             module: emp.module,
                             session_status: emp.session_status || 'Not Logged In',
                             login_time: emp.login_time || null,
+                            logout_time: emp.logout_time || null,
+                            is_wfh: Boolean(emp.is_wfh),
+                            wfh_reason: emp.wfh_reason || null,
                             working_minutes: emp.working_minutes || 0,
                             break_minutes: emp.break_minutes || 0
                           },
@@ -1259,8 +1278,8 @@ export default function AdminDashboard() {
                     >
                       <td style={{ padding: '14px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <div style={{ width: 34, height: 34, borderRadius: '50%', background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13 }}>
-                            {emp.name?.[0]?.toUpperCase() || 'E'}
+                          <div style={{ width: 34, height: 34, borderRadius: '50%', background: emp.is_wfh ? '#e0f2fe' : '#eff6ff', color: emp.is_wfh ? '#0369a1' : '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13 }}>
+                            {emp.is_wfh ? '🏠' : (emp.name?.[0]?.toUpperCase() || 'E')}
                           </div>
                           <div>
                             <strong style={{ color: '#0f172a' }}>{emp.name}</strong>
@@ -1274,19 +1293,64 @@ export default function AdminDashboard() {
                         </span>
                       </td>
                       <td style={{ padding: '14px' }}>
-                        <span style={{ 
-                          padding: '4px 10px', borderRadius: '20px', fontSize: '11.5px', fontWeight: 700,
-                          background: emp.session_status === 'Working' ? '#dcfce7' : emp.session_status === 'Break' ? '#fef3c7' : emp.session_status === 'LoggedOut' ? '#fee2e2' : '#f1f5f9',
-                          color: emp.session_status === 'Working' ? '#15803d' : emp.session_status === 'Break' ? '#b45309' : emp.session_status === 'LoggedOut' ? '#b91c1c' : '#64748b'
-                        }}>
-                          ● {emp.session_status === 'Working' ? 'Working' : emp.session_status === 'Break' ? 'On Break' : emp.session_status === 'LoggedOut' ? 'Logged Out' : 'Absent'}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ 
+                            padding: '4px 10px', borderRadius: '20px', fontSize: '11.5px', fontWeight: 700,
+                            background: emp.session_status === 'Working' ? '#dcfce7' : emp.session_status === 'Break' ? '#fef3c7' : emp.session_status === 'LoggedOut' ? '#fee2e2' : '#f1f5f9',
+                            color: emp.session_status === 'Working' ? '#15803d' : emp.session_status === 'Break' ? '#b45309' : emp.session_status === 'LoggedOut' ? '#b91c1c' : '#64748b'
+                          }}>
+                            ● {emp.session_status === 'Working' ? 'Working' : emp.session_status === 'Break' ? 'On Break' : emp.session_status === 'LoggedOut' ? 'Logged Out' : 'Absent'}
+                          </span>
+                          {emp.is_wfh ? (
+                            <span
+                              style={{
+                                padding: '4px 9px',
+                                borderRadius: '20px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                background: '#e0f2fe',
+                                color: '#0369a1',
+                                border: '1px solid #bae6fd'
+                              }}
+                              title={emp.wfh_reason ? `WFH Reason: ${emp.wfh_reason}` : 'Approved Work From Home'}
+                            >
+                              🏠 WFH
+                            </span>
+                          ) : (
+                            emp.login_time && (
+                              <span
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: '20px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 600,
+                                  background: '#f8fafc',
+                                  color: '#64748b',
+                                  border: '1px solid #e2e8f0'
+                                }}
+                              >
+                                🏢 Office
+                              </span>
+                            )
+                          )}
+                        </div>
                       </td>
-                      <td style={{ padding: '14px', color: '#475569' }}>
+                      <td style={{ padding: '14px', color: '#475569', fontWeight: emp.login_time ? 600 : 400 }}>
                         {emp.login_time ? (
-                          formatTime(emp.login_time)
+                          <span style={{ color: '#15803d' }}>🟢 {formatTime(emp.login_time)}</span>
                         ) : (
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '12.5px' }}>Not Logged In</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '14px', color: '#475569' }}>
+                        {emp.logout_time ? (
+                          <span style={{ color: '#b91c1c', fontWeight: 600 }}>🔴 {formatTime(emp.logout_time)}</span>
+                        ) : emp.login_time ? (
+                          <span style={{ background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
+                            ● Active
+                          </span>
+                        ) : (
+                          <span style={{ color: '#94a3b8', fontSize: '12.5px' }}>—</span>
                         )}
                       </td>
                       <td style={{ padding: '14px' }}>
@@ -1668,30 +1732,51 @@ export default function AdminDashboard() {
                       </p>
                     </div>
                   </div>
-                  <span style={{ 
-                    padding: '6px 14px', borderRadius: 20, fontSize: 12.5, fontWeight: 700,
-                    background: empDetails.profile?.session_status === 'Working' ? '#dcfce7' : empDetails.profile?.session_status === 'Break' ? '#fef3c7' : empDetails.profile?.session_status === 'LoggedOut' ? '#fee2e2' : '#f1f5f9',
-                    color: empDetails.profile?.session_status === 'Working' ? '#15803d' : empDetails.profile?.session_status === 'Break' ? '#b45309' : empDetails.profile?.session_status === 'LoggedOut' ? '#b91c1c' : '#64748b'
-                  }}>
-                    ● {empDetails.profile?.session_status === 'Working' ? 'Working' : empDetails.profile?.session_status === 'Break' ? 'On Break' : empDetails.profile?.session_status === 'LoggedOut' ? 'Logged Out' : 'Not Logged In'}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {empDetails.profile?.is_wfh && (
+                      <span style={{
+                        padding: '6px 12px',
+                        borderRadius: 20,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        background: '#e0f2fe',
+                        color: '#0369a1',
+                        border: '1px solid #bae6fd'
+                      }}>
+                        🏠 Working From Home
+                      </span>
+                    )}
+                    <span style={{ 
+                      padding: '6px 14px', borderRadius: 20, fontSize: 12.5, fontWeight: 700,
+                      background: empDetails.profile?.session_status === 'Working' ? '#dcfce7' : empDetails.profile?.session_status === 'Break' ? '#fef3c7' : empDetails.profile?.session_status === 'LoggedOut' ? '#fee2e2' : '#f1f5f9',
+                      color: empDetails.profile?.session_status === 'Working' ? '#15803d' : empDetails.profile?.session_status === 'Break' ? '#b45309' : empDetails.profile?.session_status === 'LoggedOut' ? '#b91c1c' : '#64748b'
+                    }}>
+                      ● {empDetails.profile?.session_status === 'Working' ? 'Working' : empDetails.profile?.session_status === 'Break' ? 'On Break' : empDetails.profile?.session_status === 'LoggedOut' ? 'Logged Out' : 'Not Logged In'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Quick Metrics */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 20 }}>
                   <div style={{ background: '#f8fafc', padding: 14, borderRadius: 10, border: '1px solid #e2e8f0' }}>
                     <span style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 2 }}>Login Time</span>
-                    <strong style={{ fontSize: 16, color: empDetails.profile?.login_time ? '#0f172a' : '#94a3b8' }}>
+                    <strong style={{ fontSize: 15, color: empDetails.profile?.login_time ? '#15803d' : '#94a3b8' }}>
                       {empDetails.profile?.login_time ? formatTime(empDetails.profile.login_time) : 'Not Logged In'}
                     </strong>
                   </div>
                   <div style={{ background: '#f8fafc', padding: 14, borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                    <span style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 2 }}>Logout Time</span>
+                    <strong style={{ fontSize: 15, color: empDetails.profile?.logout_time ? '#b91c1c' : empDetails.profile?.login_time ? '#16a34a' : '#94a3b8' }}>
+                      {empDetails.profile?.logout_time ? formatTime(empDetails.profile.logout_time) : empDetails.profile?.login_time ? 'Active Now' : '—'}
+                    </strong>
+                  </div>
+                  <div style={{ background: '#f8fafc', padding: 14, borderRadius: 10, border: '1px solid #e2e8f0' }}>
                     <span style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 2 }}>Active Working Time</span>
-                    <strong style={{ fontSize: 16, color: '#2563eb' }}>{Math.floor((empDetails.profile?.working_minutes || 0) / 60)}h {(empDetails.profile?.working_minutes || 0) % 60}m</strong>
+                    <strong style={{ fontSize: 15, color: '#2563eb' }}>{Math.floor((empDetails.profile?.working_minutes || 0) / 60)}h {(empDetails.profile?.working_minutes || 0) % 60}m</strong>
                   </div>
                   <div style={{ background: '#f8fafc', padding: 14, borderRadius: 10, border: '1px solid #e2e8f0' }}>
                     <span style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 2 }}>Break Duration</span>
-                    <strong style={{ fontSize: 16, color: '#d97706' }}>{empDetails.profile?.break_minutes || 0}m</strong>
+                    <strong style={{ fontSize: 15, color: '#d97706' }}>{empDetails.profile?.break_minutes || 0}m</strong>
                   </div>
                 </div>
 

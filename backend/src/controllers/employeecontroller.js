@@ -14,6 +14,43 @@ async function getActiveSession(userId, sessionId) {
   return sessions[0] || null;
 }
 
+// Helper to get ONLY current/upcoming/pending/recent WFH for a specific employee (using DB local CURDATE)
+async function getEmployeeActiveWfh(userId) {
+  const [wfhRows] = await pool.query(
+    `SELECT *,
+       (status = 'Approved' AND CURDATE() BETWEEN DATE(start_date) AND DATE(end_date)) AS is_wfh_today
+     FROM wfh_requests
+     WHERE user_id = ?
+       AND (
+         status = 'Pending'
+         OR (status = 'Approved' AND DATE(end_date) >= CURDATE())
+         OR (status = 'Rejected' AND DATE(COALESCE(reviewed_at, created_at)) >= CURDATE() - INTERVAL 1 DAY)
+       )
+     ORDER BY
+       (status = 'Approved' AND CURDATE() BETWEEN DATE(start_date) AND DATE(end_date)) DESC,
+       (status = 'Pending') DESC,
+       (status = 'Approved' AND DATE(end_date) >= CURDATE()) DESC,
+       id DESC
+     LIMIT 1`,
+    [userId]
+  );
+
+  const wfh = wfhRows[0] || null;
+  if (!wfh) return null;
+
+  return {
+    id: wfh.id,
+    user_id: wfh.user_id,
+    status: wfh.status,
+    start_date: wfh.start_date,
+    end_date: wfh.end_date,
+    days_count: wfh.days_count,
+    reason: wfh.reason,
+    admin_remarks: wfh.admin_remarks,
+    is_wfh_today: Boolean(wfh.is_wfh_today)
+  };
+}
+
 // 1. SELECT WORK AREA (Module)
 exports.selectModule = async (req, res) => {
   try {
@@ -46,6 +83,7 @@ exports.getDashboardData = async (req, res) => {
       sessionId: session ? session.id : null,
       status: session ? session.status : 'Working',
       loginTime: session ? session.login_time : new Date(),
+      logoutTime: session ? session.logout_time : null,
       module: (session && session.module) || req.user.module || 'Recruitment',
       breakMinutes: session ? session.break_minutes : 0,
       workingMinutes: 0
@@ -194,22 +232,8 @@ exports.getDashboardData = async (req, res) => {
 
     timeline.sort((a, b) => new Date(a.time) - new Date(b.time));
 
-    // Active or latest WFH request for this employee
-    const [wfhRows] = await pool.query(
-      `SELECT * FROM wfh_requests 
-       WHERE user_id = ? 
-       ORDER BY (status = 'Pending') DESC, (status = 'Approved' AND DATE(end_date) >= CURDATE()) DESC, id DESC 
-       LIMIT 1`,
-      [userId]
-    );
-    const wfh = wfhRows[0] || null;
-    let isWfhToday = false;
-    if (wfh && wfh.status === 'Approved') {
-      const todayStr = new Date().toISOString().split('T')[0];
-      const startStr = new Date(wfh.start_date).toISOString().split('T')[0];
-      const endStr = new Date(wfh.end_date).toISOString().split('T')[0];
-      isWfhToday = todayStr >= startStr && todayStr <= endStr;
-    }
+    // Active or latest relevant WFH request strictly for this employee
+    const wfh = await getEmployeeActiveWfh(userId);
 
     res.json({
       user: {
@@ -228,16 +252,7 @@ exports.getDashboardData = async (req, res) => {
       },
       tasks,
       timeline,
-      wfh: wfh ? {
-        id: wfh.id,
-        status: wfh.status,
-        start_date: wfh.start_date,
-        end_date: wfh.end_date,
-        days_count: wfh.days_count,
-        reason: wfh.reason,
-        admin_remarks: wfh.admin_remarks,
-        is_wfh_today: Boolean(isWfhToday)
-      } : null
+      wfh
     });
   } catch (err) {
     console.error('getDashboardData error:', err);
@@ -420,29 +435,12 @@ exports.getWorkLog = async (req, res) => {
 exports.getMyWfhStatus = async (req, res) => {
   try {
     const userId = req.user.id;
-
-    // Check for latest WFH request for this employee:
-    // Prioritize: 1. Pending (needs attention) 2. Approved (current/future) 3. Latest reviewed request
-    const [wfhRows] = await pool.query(
-      `SELECT * FROM wfh_requests 
-       WHERE user_id = ? 
-       ORDER BY (status = 'Pending') DESC, (status = 'Approved' AND DATE(end_date) >= CURDATE()) DESC, id DESC 
-       LIMIT 1`,
-      [userId]
-    );
-
-    const wfh = wfhRows[0] || null;
-    let isWfhToday = false;
-    if (wfh && wfh.status === 'Approved') {
-      const todayStr = new Date().toISOString().split('T')[0];
-      const startStr = new Date(wfh.start_date).toISOString().split('T')[0];
-      const endStr = new Date(wfh.end_date).toISOString().split('T')[0];
-      isWfhToday = todayStr >= startStr && todayStr <= endStr;
-    }
+    const wfh = await getEmployeeActiveWfh(userId);
 
     res.json({
+      user_id: userId,
       status: wfh ? wfh.status : null,
-      is_wfh_today: isWfhToday,
+      is_wfh_today: wfh ? wfh.is_wfh_today : false,
       details: wfh,
       start_date: wfh ? wfh.start_date : null,
       end_date: wfh ? wfh.end_date : null,

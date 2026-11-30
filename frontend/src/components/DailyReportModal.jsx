@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import api from '../services/api';
+import { employeeService } from '../services/employeeService';
+import { useAuth } from '../context/AuthContext';
 import '../styles/modal.css';
 
 export default function DailyReportModal({ isOpen, onClose, session, stats, onLogoutSuccess }) {
@@ -7,6 +8,7 @@ export default function DailyReportModal({ isOpen, onClose, session, stats, onLo
   const [pendingReason, setPendingReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const { logoutStaff } = useAuth();
 
   if (!isOpen) return null;
 
@@ -21,11 +23,11 @@ export default function DailyReportModal({ isOpen, onClose, session, stats, onLo
     setError('');
 
     try {
-      await api.post('/employee/daily-report', {
+      await employeeService.submitDailyReport({
         summary: summary.trim(),
         pendingReason: pendingReason.trim()
       });
-      localStorage.clear();
+      logoutStaff();
       if (onLogoutSuccess) onLogoutSuccess();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to submit report. Please try again.');

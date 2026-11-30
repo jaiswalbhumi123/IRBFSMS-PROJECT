@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import api from '../../services/api';
+import { customerService } from '../../services/customerService';
+import { getDocumentUrl } from '../../utils/formatters';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
@@ -10,14 +11,6 @@ export default function TrackStatus() {
   const [application, setApplication] = useState(null);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
-
-  useEffect(() => {
-    const idFromQuery = searchParams.get('id');
-    if (idFromQuery) {
-      setAppId(idFromQuery);
-      fetchStatus(idFromQuery);
-    }
-  }, [searchParams]);
 
   const fetchStatus = async (idToSearch) => {
     const query = (idToSearch || appId).trim();
@@ -29,9 +22,9 @@ export default function TrackStatus() {
     setLoading(true);
     setHasSearched(true);
     try {
-      const res = await api.get(`/customer/track/${encodeURIComponent(query)}`);
-      if (res.data) {
-        setApplication(res.data);
+      const data = await customerService.trackApplication(query);
+      if (data) {
+        setApplication(data);
       }
     } catch (err) {
       console.error('Tracking error:', err);
@@ -41,6 +34,14 @@ export default function TrackStatus() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const idFromQuery = searchParams.get('id');
+    if (idFromQuery) {
+      setAppId(idFromQuery);
+      fetchStatus(idFromQuery);
+    }
+  }, [searchParams]);
 
   const handleTrackSubmit = (e) => {
     e.preventDefault();
@@ -376,7 +377,7 @@ export default function TrackStatus() {
                 <span style={{ color: '#64748b', display: 'block', marginBottom: '2px' }}>Uploaded Proof</span>
                 {application.documents ? (
                   <a
-                    href={`http://localhost:5000${application.documents}`}
+                    href={getDocumentUrl(application.documents)}
                     target="_blank"
                     rel="noreferrer"
                     style={{ color: '#0284c7', fontWeight: '700', textDecoration: 'none' }}

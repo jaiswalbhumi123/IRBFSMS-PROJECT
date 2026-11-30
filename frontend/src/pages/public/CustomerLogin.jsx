@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../../services/api';
+import { authService } from '../../services/authService';
+import { useAuth } from '../../context/AuthContext';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 export default function CustomerLogin() {
   const navigate = useNavigate();
+  const { loginCustomer } = useAuth();
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
 
@@ -18,11 +20,10 @@ export default function CustomerLogin() {
 
     setLoading(true);
     try {
-      const res = await api.post('/customer/login', formData);
-      if (res.data && res.data.token) {
-        localStorage.setItem('customerToken', res.data.token);
-        localStorage.setItem('customerUser', JSON.stringify(res.data.customer));
-        toast.success('Welcome back, ' + (res.data.customer?.name || 'Customer') + '!');
+      const data = await authService.customerLogin(formData);
+      if (data && data.token) {
+        loginCustomer(data.token, data.customer);
+        toast.success('Welcome back, ' + (data.customer?.name || 'Customer') + '!');
         setTimeout(() => {
           navigate('/customer/dashboard');
         }, 600);

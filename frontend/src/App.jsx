@@ -1,16 +1,16 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import Login from './pages/auth/login';
+import Login from './pages/auth/Login';
 import AdminDashboard from './pages/admin/AdminDashboard';
-import AssignTask from './pages/admin/assigntask';
+import AssignTask from './pages/admin/AssignTask';
 import SelectWorkArea from './pages/employee/SelectWorkArea';
 import ItDashboard from './pages/employee/ItDashboard';
 import RecruitmentDashboard from './pages/employee/RecruitmentDashboard';
 import CrmDashboard from './pages/employee/CrmDashboard';
 import FinancialDashboard from './pages/employee/FinancialDashboard';
-import ProtectedRoute from './routes/protectedroute';
+import ProtectedRoute from './routes/ProtectedRoute';
 import CustomerProtectedRoute from './routes/CustomerProtectedRoute';
 import 'bootstrap/dist/css/bootstrap.min.css';
-import CandidateProfile from './pages/employee/candidateprofile';
+import CandidateProfile from './pages/employee/CandidateProfile';
 
 // Public Customer Portal Pages
 import CustomerLogin from './pages/public/CustomerLogin';
@@ -57,19 +57,19 @@ export default function App() {
           <ProtectedRoute role="Employee"><SelectWorkArea /></ProtectedRoute>
         } />
         <Route path="/employee/it-dashboard" element={
-          <ProtectedRoute role="Employee"><ItDashboard /></ProtectedRoute>
+          <ProtectedRoute role="Employee" module="IT"><ItDashboard /></ProtectedRoute>
         } />
         <Route path="/employee/recruitment-dashboard" element={
-          <ProtectedRoute role="Employee"><RecruitmentDashboard /></ProtectedRoute>
+          <ProtectedRoute role="Employee" module="Recruitment"><RecruitmentDashboard /></ProtectedRoute>
         } />
         <Route path="/employee/crm-dashboard" element={
-          <ProtectedRoute role="Employee"><CrmDashboard /></ProtectedRoute>
+          <ProtectedRoute role="Employee" module="Business"><CrmDashboard /></ProtectedRoute>
         } />
         <Route path="/employee/financial-dashboard" element={
-          <ProtectedRoute role="Employee"><FinancialDashboard /></ProtectedRoute>
+          <ProtectedRoute role="Employee" module="Financial"><FinancialDashboard /></ProtectedRoute>
         } />
         <Route path="/employee/candidate/:id" element={
-          <ProtectedRoute role="Employee"><CandidateProfile /></ProtectedRoute>
+          <ProtectedRoute role="Employee" module="Recruitment"><CandidateProfile /></ProtectedRoute>
         } />
 
         {/* Fallback */}

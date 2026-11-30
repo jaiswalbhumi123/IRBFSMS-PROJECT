@@ -41,7 +41,8 @@ async function ensureWfhTable() {
 // 1. GET all employees with real-time status and current tasks (Screen 9)
 exports.getLiveEmployees = async (req, res) => {
   try {
-    const targetDate = req.query.date || new Date().toISOString().split('T')[0];
+    await ensureWfhTable();
+    const targetDate = req.query.date || new Date().toLocaleDateString('en-CA');
 
     const [rows] = await pool.query(`
       SELECT 
@@ -57,6 +58,19 @@ exports.getLiveEmployees = async (req, res) => {
         IF(s.login_time IS NULL, 0, (COALESCE(s.break_minutes, 0) + IFNULL((SELECT TIMESTAMPDIFF(MINUTE, b.start_time, NOW()) FROM breaks b WHERE b.session_id = s.id AND b.end_time IS NULL AND DATE(b.start_time) = ? ORDER BY b.id DESC LIMIT 1), 0))) AS break_minutes, 
         COALESCE(s.total_minutes, 0) AS total_minutes, 
         IF(s.login_time IS NULL, 0, GREATEST(0, TIMESTAMPDIFF(MINUTE, s.login_time, IFNULL(s.logout_time, IF(? = CURDATE(), NOW(), s.login_time))) - (COALESCE(s.break_minutes, 0) + IFNULL((SELECT TIMESTAMPDIFF(MINUTE, b.start_time, NOW()) FROM breaks b WHERE b.session_id = s.id AND b.end_time IS NULL AND DATE(b.start_time) = ? ORDER BY b.id DESC LIMIT 1), 0)))) AS working_minutes,
+        EXISTS(
+          SELECT 1 FROM wfh_requests w
+          WHERE w.user_id = u.id
+            AND w.status = 'Approved'
+            AND ? BETWEEN DATE(w.start_date) AND DATE(w.end_date)
+        ) AS is_wfh,
+        (
+          SELECT w.reason FROM wfh_requests w
+          WHERE w.user_id = u.id
+            AND w.status = 'Approved'
+            AND ? BETWEEN DATE(w.start_date) AND DATE(w.end_date)
+          ORDER BY w.id DESC LIMIT 1
+        ) AS wfh_reason,
         (
           SELECT t.title 
           FROM tasks t 
@@ -89,13 +103,14 @@ exports.getLiveEmployees = async (req, res) => {
       )
       WHERE u.role = 'Employee'
       ORDER BY (s.status = 'Working') DESC, (s.status = 'Break') DESC, (s.login_time IS NOT NULL) DESC, u.name ASC
-    `, [targetDate, targetDate, targetDate, targetDate, targetDate, targetDate, targetDate, targetDate]);
+    `, [targetDate, targetDate, targetDate, targetDate, targetDate, targetDate, targetDate, targetDate, targetDate, targetDate]);
 
     // Ensure strict nulls and zeros if employee did not log in on selected date
     const cleanedRows = rows.map(emp => {
+      const base = { ...emp, is_wfh: Boolean(emp.is_wfh) };
       if (!emp.session_id || !emp.login_time) {
         return {
-          ...emp,
+          ...base,
           session_id: null,
           login_time: null,
           logout_time: null,
@@ -104,7 +119,7 @@ exports.getLiveEmployees = async (req, res) => {
           break_minutes: 0
         };
       }
-      return emp;
+      return base;
     });
 
     res.json(cleanedRows);
@@ -118,7 +133,7 @@ exports.getLiveEmployees = async (req, res) => {
 exports.getEmployeeDetailedProfile = async (req, res) => {
   try {
     const empId = req.params.id;
-    const targetDate = req.query.date || new Date().toISOString().split('T')[0];
+    const targetDate = req.query.date || new Date().toLocaleDateString('en-CA');
 
     // Parallel execution for profile, tasks, and comprehensive activity timeline for targetDate
     const [userInfoResult, tasksResult, timelineResult] = await Promise.all([
@@ -130,7 +145,20 @@ exports.getEmployeeDetailedProfile = async (req, res) => {
                s.login_time, s.logout_time, 
                IF(s.id IS NULL, 'Not Logged In', COALESCE(s.status, 'Not Logged In')) AS session_status, 
                IF(s.login_time IS NULL, 0, (COALESCE(s.break_minutes, 0) + IFNULL((SELECT TIMESTAMPDIFF(MINUTE, b.start_time, NOW()) FROM breaks b WHERE b.session_id = s.id AND b.end_time IS NULL AND DATE(b.start_time) = ? ORDER BY b.id DESC LIMIT 1), 0))) AS break_minutes,
-               IF(s.login_time IS NULL, 0, GREATEST(0, TIMESTAMPDIFF(MINUTE, s.login_time, IFNULL(s.logout_time, IF(? = CURDATE(), NOW(), s.login_time))) - (COALESCE(s.break_minutes, 0) + IFNULL((SELECT TIMESTAMPDIFF(MINUTE, b.start_time, NOW()) FROM breaks b WHERE b.session_id = s.id AND b.end_time IS NULL AND DATE(b.start_time) = ? ORDER BY b.id DESC LIMIT 1), 0)))) AS working_minutes
+               IF(s.login_time IS NULL, 0, GREATEST(0, TIMESTAMPDIFF(MINUTE, s.login_time, IFNULL(s.logout_time, IF(? = CURDATE(), NOW(), s.login_time))) - (COALESCE(s.break_minutes, 0) + IFNULL((SELECT TIMESTAMPDIFF(MINUTE, b.start_time, NOW()) FROM breaks b WHERE b.session_id = s.id AND b.end_time IS NULL AND DATE(b.start_time) = ? ORDER BY b.id DESC LIMIT 1), 0)))) AS working_minutes,
+               EXISTS(
+                 SELECT 1 FROM wfh_requests w
+                 WHERE w.user_id = u.id
+                   AND w.status = 'Approved'
+                   AND ? BETWEEN DATE(w.start_date) AND DATE(w.end_date)
+               ) AS is_wfh,
+               (
+                 SELECT w.reason FROM wfh_requests w
+                 WHERE w.user_id = u.id
+                   AND w.status = 'Approved'
+                   AND ? BETWEEN DATE(w.start_date) AND DATE(w.end_date)
+                 ORDER BY w.id DESC LIMIT 1
+               ) AS wfh_reason
         FROM users u
         LEFT JOIN sessions s ON s.id = (
           SELECT MAX(s2.id) 
@@ -138,7 +166,7 @@ exports.getEmployeeDetailedProfile = async (req, res) => {
           WHERE s2.user_id = u.id AND DATE(s2.login_time) = ?
         )
         WHERE u.id = ?
-      `, [targetDate, targetDate, targetDate, targetDate, empId]),
+      `, [targetDate, targetDate, targetDate, targetDate, targetDate, targetDate, empId]),
       
       // 2. Tasks: Tasks active, updated or created on targetDate (or current tasks if targetDate is today)
       pool.query(`
@@ -256,12 +284,15 @@ exports.getEmployeeDetailedProfile = async (req, res) => {
     ]);
 
     let profileData = userInfoResult[0][0] || null;
-    if (profileData && (!profileData.session_id || !profileData.login_time)) {
-      profileData.session_status = 'Not Logged In';
-      profileData.login_time = null;
-      profileData.logout_time = null;
-      profileData.working_minutes = 0;
-      profileData.break_minutes = 0;
+    if (profileData) {
+      profileData.is_wfh = Boolean(profileData.is_wfh);
+      if (!profileData.session_id || !profileData.login_time) {
+        profileData.session_status = 'Not Logged In';
+        profileData.login_time = null;
+        profileData.logout_time = null;
+        profileData.working_minutes = 0;
+        profileData.break_minutes = 0;
+      }
     }
 
     res.json({
@@ -278,12 +309,23 @@ exports.getEmployeeDetailedProfile = async (req, res) => {
 // 2. GET summary cards for admin dashboard
 exports.getDashboardStats = async (req, res) => {
   try {
-    const targetDate = req.query.date || new Date().toISOString().split('T')[0];
-    const today = new Date().toISOString().split('T')[0];
+    await ensureWfhTable();
+    const today = new Date().toLocaleDateString('en-CA');
+    const targetDate = req.query.date || today;
     const isToday = targetDate === today;
 
     const [totalEmployees] = await pool.query(`SELECT COUNT(*) AS c FROM users WHERE role = 'Employee' AND status = 'Active'`);
     const totalCount = totalEmployees[0]?.c || 0;
+    const [wfhTodayRows] = await pool.query(
+      `SELECT COUNT(DISTINCT w.user_id) AS c
+       FROM wfh_requests w
+       JOIN users u ON w.user_id = u.id
+       WHERE u.role = 'Employee'
+         AND w.status = 'Approved'
+         AND ? BETWEEN DATE(w.start_date) AND DATE(w.end_date)`,
+      [targetDate]
+    );
+    const wfhTodayCount = wfhTodayRows[0]?.c || 0;
 
     if (isToday) {
       const [working] = await pool.query(`SELECT COUNT(DISTINCT user_id) AS c FROM sessions WHERE status = 'Working' AND logout_time IS NULL AND DATE(login_time) = CURDATE()`);
@@ -296,6 +338,7 @@ exports.getDashboardStats = async (req, res) => {
         onBreak: onBreak[0]?.c || 0,
         loggedOut: loggedOutCount,
         totalEmployees: totalCount,
+        wfhToday: wfhTodayCount,
         tasksCompletedToday: tasksCompleted[0]?.c || 0,
         isToday: true,
         date: targetDate
@@ -312,6 +355,7 @@ exports.getDashboardStats = async (req, res) => {
         onBreak: tookBreak[0]?.c || 0,
         loggedOut: absentCount,
         totalEmployees: totalCount,
+        wfhToday: wfhTodayCount,
         tasksCompletedToday: tasksCompleted[0]?.c || 0,
         isToday: false,
         date: targetDate
@@ -405,14 +449,30 @@ exports.getWfhRequests = async (req, res) => {
     const [rows] = await pool.query(`
       SELECT 
         w.*,
+        (w.status = 'Approved' AND CURDATE() BETWEEN DATE(w.start_date) AND DATE(w.end_date)) AS is_wfh_today,
         u.name AS employee_name,
         u.email AS employee_email,
-        u.module AS department
+        u.module AS department,
+        (
+          SELECT s.login_time FROM sessions s
+          WHERE s.user_id = w.user_id AND DATE(s.login_time) BETWEEN DATE(w.start_date) AND DATE(w.end_date)
+          ORDER BY (DATE(s.login_time) = CURDATE()) DESC, s.id DESC LIMIT 1
+        ) AS wfh_login_time,
+        (
+          SELECT s.logout_time FROM sessions s
+          WHERE s.user_id = w.user_id AND DATE(s.login_time) BETWEEN DATE(w.start_date) AND DATE(w.end_date)
+          ORDER BY (DATE(s.login_time) = CURDATE()) DESC, s.id DESC LIMIT 1
+        ) AS wfh_logout_time,
+        (
+          SELECT s.status FROM sessions s
+          WHERE s.user_id = w.user_id AND DATE(s.login_time) BETWEEN DATE(w.start_date) AND DATE(w.end_date)
+          ORDER BY (DATE(s.login_time) = CURDATE()) DESC, s.id DESC LIMIT 1
+        ) AS wfh_session_status
       FROM wfh_requests w
       JOIN users u ON w.user_id = u.id
       ORDER BY (w.status = 'Pending') DESC, w.id DESC
     `);
-    res.json(rows);
+    res.json(rows.map(r => ({ ...r, is_wfh_today: Boolean(r.is_wfh_today) })));
   } catch (err) {
     console.error('getWfhRequests error:', err);
     res.status(500).json({ message: 'Server error fetching WFH requests' });

@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import { employeeService } from '../../services/employeeService';
+import { useAuth } from '../../context/AuthContext';
 import '../../styles/select_work_area.css';
 
 export default function SelectWorkArea() {
   const [loadingModule, setLoadingModule] = useState(null);
   const navigate = useNavigate();
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const { staffUser, updateStaffModule } = useAuth();
+  const user = staffUser || {};
 
   const handleSelect = async (moduleName, targetRoute) => {
     setLoadingModule(moduleName);
     try {
-      await api.put('/employee/select-module', { module: moduleName });
-      const updatedUser = { ...user, module: moduleName };
-      localStorage.setItem('user', JSON.stringify(updatedUser));
+      await employeeService.selectModule(moduleName);
+      updateStaffModule(moduleName);
       navigate(targetRoute);
     } catch (err) {
       console.error('Failed to select module:', err);

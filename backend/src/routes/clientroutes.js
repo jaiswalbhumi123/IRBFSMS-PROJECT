@@ -16,10 +16,6 @@ router.put('/:id/status', protect, updateClientStatus);
 
 // Client Documents
 router.get('/:id/documents', protect, getClientDocuments);
-router.post('/:id/documents', protect, upload.single('document'), uploadClientDocument);
-
-// Client Documents
-router.get('/:id/documents', protect, getClientDocuments);
-router.post('/:id/documents', protect, upload.single('document'), uploadClientDocument);
+router.post('/:id/documents', protect, upload.handleSingle('document'), uploadClientDocument);
 
 module.exports = router;

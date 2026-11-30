@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import { crmService } from '../../services/crmService';
+import { useEmployeeDashboard } from '../../hooks/useEmployeeDashboard';
 import EmployeeHeader from '../../components/EmployeeHeader';
 import DailyReportModal from '../../components/DailyReportModal';
+import WfhBanner from '../../components/WfhBanner';
+import EmployeeTasksSection from '../../components/EmployeeTasksSection';
+import EmployeeWorkLogSection from '../../components/EmployeeWorkLogSection';
+import PaginationControls from '../../components/PaginationControls';
+import { formatDate, getDocumentUrl, getLocalTodayDate } from '../../utils/formatters';
 import '../../styles/dashboard.css';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { toast } from 'react-toastify';
 
 export default function CrmDashboard() {
@@ -14,8 +20,14 @@ export default function CrmDashboard() {
   const [showDailyReportModal, setShowDailyReportModal] = useState(false);
   const [followUpFilter, setFollowUpFilter] = useState('pending'); // 'pending' | 'upcoming' | 'completed'
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    data,
+    loading,
+    workLogs,
+    fetchDashboard,
+    fetchWorkLog,
+    handleTaskAction
+  } = useEmployeeDashboard({ pollIntervalMs: 15000 });
 
   // 1. CLIENTS STATE & FILTERS
   const [clients, setClients] = useState([]);
@@ -58,10 +70,6 @@ export default function CrmDashboard() {
   const [newFollowUpDate, setNewFollowUpDate] = useState('');
   const [newRemarks, setNewRemarks] = useState('');
 
-  // TASKS & WORK LOG
-  const [taskFilter, setTaskFilter] = useState('ALL');
-  const [workLogs, setWorkLogs] = useState([]);
-
   // DOCUMENTS STATE
   const [documentsList, setDocumentsList] = useState([]);
   const [showUploadDocModal, setShowUploadDocModal] = useState(false);
@@ -79,109 +87,55 @@ export default function CrmDashboard() {
   const [clientPage, setClientPage] = useState(1);
   const clientsPerPage = 6;
 
-  // Safe Date Helpers
-  const formatDate = (val) => {
-    if (!val) return '—';
-    try {
-      const d = new Date(val);
-      return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN');
-    } catch {
-      return '—';
-    }
-  };
-
-  const formatTime = (val) => {
-    if (!val) return '—';
-    try {
-      const d = new Date(val);
-      return isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return '—';
-    }
-  };
-
-  const getDocumentUrl = (path) => {
-    if (!path) return '#';
-    if (path.startsWith('http')) return path;
-    const base = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace('/api', '');
-    return `${base}${path}`;
-  };
-
   // --- FETCH CALLS ---
-  const fetchDashboard = async () => {
+  const fetchStats = useCallback(async () => {
     try {
-      const res = await api.get('/employee/dashboard-data');
-      setData(res.data);
-    } catch (err) {
-      console.error('Failed to load CRM dashboard:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchStats = async () => {
-    try {
-      const res = await api.get('/leads/dashboard-stats');
-      setCrmStats(res.data);
+      const statsRes = await crmService.getStats();
+      setCrmStats(statsRes);
     } catch (err) {
       console.error('Error fetching CRM stats:', err);
     }
-  };
+  }, []);
 
-  const fetchLeads = async () => {
+  const fetchLeads = useCallback(async () => {
     try {
-      const res = await api.get('/leads');
-      setLeads(Array.isArray(res.data) ? res.data : []);
+      const leadsData = await crmService.getLeads();
+      setLeads(Array.isArray(leadsData) ? leadsData : []);
     } catch (err) {
       console.error('Error fetching leads:', err);
       setLeads([]);
     }
-  };
+  }, []);
 
-  const fetchClients = async () => {
+  const fetchClients = useCallback(async () => {
     try {
-      const res = await api.get('/clients');
-      setClients(Array.isArray(res.data) ? res.data : []);
+      const clientsData = await crmService.getClients();
+      setClients(Array.isArray(clientsData) ? clientsData : []);
     } catch (err) {
       console.error('Error fetching clients:', err);
       setClients([]);
     }
-  };
+  }, []);
 
-  const fetchDocuments = async () => {
+  const fetchDocuments = useCallback(async () => {
     try {
-      const res = await api.get('/documents?module=Business');
-      setDocumentsList(Array.isArray(res.data) ? res.data : []);
+      const docsData = await crmService.getDocuments();
+      setDocumentsList(Array.isArray(docsData) ? docsData : []);
     } catch (err) {
       console.error('Error fetching CRM documents:', err);
       setDocumentsList([]);
     }
-  };
-
-  const fetchWorkLog = async () => {
-    try {
-      const res = await api.get('/employee/work-log');
-      setWorkLogs(Array.isArray(res.data?.sessions) ? res.data.sessions : []);
-    } catch (err) {
-      console.error('Failed to load work logs:', err);
-      setWorkLogs([]);
-    }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchDashboard();
     fetchStats();
     fetchLeads();
     fetchClients();
     fetchDocuments();
-    fetchWorkLog();
 
-    const interval = setInterval(() => {
-      fetchDashboard();
-      fetchStats();
-    }, 15000);
+    const interval = setInterval(fetchStats, 15000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchStats, fetchLeads, fetchClients, fetchDocuments]);
 
   const openUploadForClient = (clientId) => {
     setUploadDocForm({
@@ -206,9 +160,7 @@ export default function CrmDashboard() {
 
     try {
       setUploadDocSubmitting(true);
-      await api.post('/documents/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
+      await crmService.uploadDocument(formData);
       toast.success('Document uploaded successfully');
       setShowUploadDocModal(false);
       setUploadDocFile(null);
@@ -223,7 +175,7 @@ export default function CrmDashboard() {
   const handleDeleteDoc = async (id) => {
     if (!window.confirm('Are you sure you want to delete this document?')) return;
     try {
-      await api.delete(`/documents/${id}`);
+      await crmService.deleteDocument(id);
       fetchDocuments();
       toast.success('Document deleted successfully');
     } catch (err) {
@@ -232,20 +184,11 @@ export default function CrmDashboard() {
   };
 
   // --- ACTION HANDLERS ---
-  const handleTaskAction = async (taskId, newStatus) => {
-    try {
-      await api.put(`/employee/tasks/${taskId}/status`, { status: newStatus });
-      fetchDashboard();
-    } catch (err) {
-      console.error('Failed to update task:', err);
-    }
-  };
-
   const handleCreateLead = async (e) => {
     e.preventDefault();
     setSubmittingLead(true);
     try {
-      await api.post('/leads', leadForm);
+      await crmService.createLead(leadForm);
       setShowLeadModal(false);
       setLeadForm({ lead_title: '', source: 'Website', service_required: '', follow_up_date: '', remarks: '' });
       fetchLeads();
@@ -260,7 +203,7 @@ export default function CrmDashboard() {
 
   const handleLeadStatusChange = async (id, newStatus) => {
     try {
-      await api.put(`/leads/${id}/status`, { status: newStatus });
+      await crmService.updateLeadStatus(id, newStatus);
       fetchLeads();
       toast.success(`Lead status updated to ${newStatus}`);
     } catch (err) {
@@ -272,7 +215,7 @@ export default function CrmDashboard() {
     e.preventDefault();
     setSubmittingClient(true);
     try {
-      await api.post('/clients', clientForm);
+      await crmService.createClient(clientForm);
       setShowClientModal(false);
       setClientForm({
         company_name: '',
@@ -294,7 +237,7 @@ export default function CrmDashboard() {
 
   const handleClientStatusChange = async (id, newStatus) => {
     try {
-      await api.put(`/clients/${id}/status`, { status: newStatus });
+      await crmService.updateClientStatus(id, newStatus);
       fetchClients();
       toast.success(`Client status updated to ${newStatus}`);
     } catch (err) {
@@ -306,7 +249,7 @@ export default function CrmDashboard() {
     e.preventDefault();
     if (!rescheduleLead || !newFollowUpDate) return;
     try {
-      await api.put(`/leads/${rescheduleLead.id}/follow-up`, {
+      await crmService.rescheduleFollowUp(rescheduleLead.id, {
         follow_up_date: newFollowUpDate,
         remarks: newRemarks || rescheduleLead.remarks
       });
@@ -344,9 +287,8 @@ export default function CrmDashboard() {
   const activeLeadsCount = crmStats?.activeLeads ?? safeLeads.filter(l => ['Open', 'In Progress'].includes(l.status)).length;
   const convertedLeadsCount = crmStats?.convertedLeads ?? safeLeads.filter(l => l.status === 'Converted').length;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalTodayDate();
   const pendingFollowUpsCount = crmStats?.pendingFollowUps ?? safeLeads.filter(l => l.follow_up_date && l.follow_up_date <= todayStr && l.status !== 'Converted').length;
-  const activeClientsCount = crmStats?.activeClients ?? safeClients.filter(c => c.status === 'Active').length;
 
   // Filtered Leads
   const filteredLeads = safeLeads.filter(l => {
@@ -365,7 +307,6 @@ export default function CrmDashboard() {
   const indexOfLastLead = currentPage * leadsPerPage;
   const indexOfFirstLead = indexOfLastLead - leadsPerPage;
   const currentLeads = filteredLeads.slice(indexOfFirstLead, indexOfLastLead);
-  const totalPages = Math.ceil(filteredLeads.length / leadsPerPage);
 
   // Filtered Clients
   const filteredClients = safeClients.filter(c => {
@@ -385,22 +326,11 @@ export default function CrmDashboard() {
   const indexOfLastClient = clientPage * clientsPerPage;
   const indexOfFirstClient = indexOfLastClient - clientsPerPage;
   const currentClients = filteredClients.slice(indexOfFirstClient, indexOfLastClient);
-  const totalClientPages = Math.ceil(filteredClients.length / clientsPerPage);
 
   // Categorized Follow-ups
   const upcomingFollowUps = safeLeads.filter(l => l.follow_up_date && l.follow_up_date > todayStr && l.status !== 'Converted' && l.status !== 'Lost');
   const pendingFollowUpsList = safeLeads.filter(l => l.follow_up_date && l.follow_up_date <= todayStr && l.status !== 'Converted');
   const completedFollowUps = safeLeads.filter(l => l.status === 'Converted' || (l.follow_up_date && l.follow_up_date < todayStr && l.status === 'Lost'));
-
-  // Filtered Tasks
-  const filteredTasks = (tasks || []).filter(t => taskFilter === 'ALL' || t.status === taskFilter);
-
-  const todayFormatted = new Date().toLocaleDateString('en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
 
   return (
     <div className="dashboard-layout">
@@ -484,91 +414,7 @@ export default function CrmDashboard() {
         <div className="dash-content" style={{ paddingTop: activeTab === 'dashboard' ? '18px' : '30px' }}>
 
           {/* WFH STATUS BANNER */}
-          {wfh && wfh.status === 'Approved' && (
-            <div style={{
-              background: '#f0fdf4',
-              border: '1px solid #86efac',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: '0 2px 6px rgba(22,101,52,0.06)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>🏠</span>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ color: '#166534', fontSize: '14px' }}>Work From Home Approved</strong>
-                    <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 700 }}>
-                      Active {wfh.days_count ? `(${wfh.days_count} Days)` : ''}
-                    </span>
-                  </div>
-                  <p style={{ margin: '3px 0 0', color: '#15803d', fontSize: '13px' }}>
-                    Dates: <strong>{new Date(wfh.start_date).toLocaleDateString('en-IN')}</strong> to <strong>{new Date(wfh.end_date).toLocaleDateString('en-IN')}</strong>
-                    {wfh.admin_remarks ? ` • Note from Admin: "${wfh.admin_remarks}"` : ' • Please maintain high productivity and ensure all daily deliverables are submitted.'}
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#16a34a', color: '#fff', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}>
-                ✓ Authorized
-              </span>
-            </div>
-          )}
-
-          {wfh && wfh.status === 'Pending' && (
-            <div style={{
-              background: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: '0 2px 6px rgba(180,83,9,0.06)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>⏳</span>
-                <div>
-                  <strong style={{ color: '#92400e', fontSize: '14px' }}>WFH Application Under Review</strong>
-                  <p style={{ margin: '3px 0 0', color: '#b45309', fontSize: '13px' }}>
-                    Your request for <strong>{new Date(wfh.start_date).toLocaleDateString('en-IN')}</strong> to <strong>{new Date(wfh.end_date).toLocaleDateString('en-IN')}</strong> is awaiting Admin approval.
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#fef3c7', color: '#92400e', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700, border: '1px solid #fde68a' }}>
-                Pending Approval
-              </span>
-            </div>
-          )}
-
-          {wfh && wfh.status === 'Rejected' && (
-            <div style={{
-              background: '#fef2f2',
-              border: '1px solid #fca5a5',
-              borderRadius: '10px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span style={{ fontSize: '26px' }}>❌</span>
-                <div>
-                  <strong style={{ color: '#991b1b', fontSize: '14px' }}>WFH Application Not Approved</strong>
-                  <p style={{ margin: '3px 0 0', color: '#b91c1c', fontSize: '13px' }}>
-                    {wfh.admin_remarks ? `Admin Remarks: "${wfh.admin_remarks}"` : 'Please report to the office as per normal working schedule.'}
-                  </p>
-                </div>
-              </div>
-              <span style={{ background: '#fee2e2', color: '#991b1b', padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}>
-                Rejected
-              </span>
-            </div>
-          )}
+          <WfhBanner wfh={wfh} session={session} />
 
           {/* ================= VIEW 1: CRM DASHBOARD (CASE STUDY SPEC) ================= */}
           {activeTab === 'dashboard' && (
@@ -980,20 +826,14 @@ export default function CrmDashboard() {
                 )}
 
                 {/* Pagination Controls */}
-                {totalPages > 1 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '15px' }}>
-                    <span style={{ fontSize: '13px', color: '#64748b' }}>
-                      Showing {indexOfFirstLead + 1} to {Math.min(indexOfLastLead, filteredLeads.length)} of {filteredLeads.length} leads
-                    </span>
-                    <div style={{ display: 'flex', gap: '5px' }}>
-                      <button onClick={() => setCurrentPage(p => Math.max(p - 1, 1))} disabled={currentPage === 1} style={{ padding: '5px 10px', border: '1px solid #ccc', borderRadius: '4px', background: '#fff', cursor: currentPage === 1 ? 'not-allowed' : 'pointer' }}>Prev</button>
-                      {[...Array(totalPages)].map((_, i) => (
-                        <button key={i} onClick={() => setCurrentPage(i + 1)} style={{ padding: '5px 10px', border: '1px solid #ccc', borderRadius: '4px', background: currentPage === i + 1 ? '#2563eb' : '#fff', color: currentPage === i + 1 ? '#fff' : '#000', cursor: 'pointer' }}>{i + 1}</button>
-                      ))}
-                      <button onClick={() => setCurrentPage(p => Math.min(p + 1, totalPages))} disabled={currentPage === totalPages} style={{ padding: '5px 10px', border: '1px solid #ccc', borderRadius: '4px', background: '#fff', cursor: currentPage === totalPages ? 'not-allowed' : 'pointer' }}>Next</button>
-                    </div>
-                  </div>
-                )}
+                <PaginationControls
+                  currentPage={currentPage}
+                  totalItems={filteredLeads.length}
+                  itemsPerPage={leadsPerPage}
+                  onPageChange={setCurrentPage}
+                  itemLabel="leads"
+                  accentColor="#2563eb"
+                />
               </div>
             </div>
           )}
@@ -1153,40 +993,14 @@ export default function CrmDashboard() {
                 )}
 
                 {/* CLIENT PAGINATION CONTROLS */}
-                {filteredClients.length > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, paddingTop: 14, borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: 10 }}>
-                    <span style={{ fontSize: '13px', color: '#64748b' }}>
-                      Showing <strong>{indexOfFirstClient + 1}</strong> to <strong>{Math.min(indexOfLastClient, filteredClients.length)}</strong> of <strong>{filteredClients.length}</strong> clients
-                    </span>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <button
-                        onClick={() => setClientPage(prev => Math.max(prev - 1, 1))}
-                        disabled={clientPage === 1}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: clientPage === 1 ? '#f8fafc' : '#fff', color: clientPage === 1 ? '#94a3b8' : '#334155', cursor: clientPage === 1 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        ← Prev
-                      </button>
-
-                      {Array.from({ length: totalClientPages }, (_, i) => i + 1).map(page => (
-                        <button
-                          key={page}
-                          onClick={() => setClientPage(page)}
-                          style={{ padding: '5px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: clientPage === page ? '#2563eb' : '#fff', color: clientPage === page ? '#fff' : '#334155', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}
-                        >
-                          {page}
-                        </button>
-                      ))}
-
-                      <button
-                        onClick={() => setClientPage(prev => Math.min(prev + 1, totalClientPages))}
-                        disabled={clientPage === totalClientPages || totalClientPages === 0}
-                        style={{ padding: '5px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', background: clientPage === totalClientPages || totalClientPages === 0 ? '#f8fafc' : '#fff', color: clientPage === totalClientPages || totalClientPages === 0 ? '#94a3b8' : '#334155', cursor: clientPage === totalClientPages || totalClientPages === 0 ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600 }}
-                      >
-                        Next →
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <PaginationControls
+                  currentPage={clientPage}
+                  totalItems={filteredClients.length}
+                  itemsPerPage={clientsPerPage}
+                  onPageChange={setClientPage}
+                  itemLabel="clients"
+                  accentColor="#2563eb"
+                />
               </div>
             </div>
           )}
@@ -1282,50 +1096,15 @@ export default function CrmDashboard() {
 
           {/* ================= VIEW 5: MY TASKS ================= */}
           {activeTab === 'tasks' && (
-            <div>
-              <div className="greeting-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h1 style={{ margin: 0 }}>📋 My CRM Tasks</h1>
-                  <p style={{ margin: '4px 0 0', color: '#64748b' }}>Assigned tasks from Admin</p>
-                </div>
-                <div style={{ display: 'flex', gap: 8, background: '#e2e8f0', padding: 4, borderRadius: 8 }}>
-                  {['ALL', 'In Progress', 'Assigned', 'Completed'].map(tab => (
-                    <button
-                      key={tab}
-                      onClick={() => setTaskFilter(tab)}
-                      style={{ padding: '6px 14px', border: 'none', borderRadius: 6, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', background: taskFilter === tab ? '#059669' : 'transparent', color: taskFilter === tab ? '#ffffff' : '#475569' }}
-                    >
-                      {tab}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="panel-card">
-                <div className="panel-title"><span>Tasks List ({filteredTasks.length})</span></div>
-                {filteredTasks.length === 0 ? (
-                  <p style={{ color: '#94a3b8', textAlign: 'center', padding: 35 }}>No tasks found in "{taskFilter}".</p>
-                ) : (
-                  <table className="dash-table">
-                    <thead><tr><th>Task Name</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead>
-                    <tbody>
-                      {filteredTasks.map(t => (
-                        <tr key={t.id}>
-                          <td><strong>{t.title}</strong><div style={{ fontSize: 12, color: '#64748b' }}>{t.description}</div></td>
-                          <td><span className={`priority-badge ${(t.priority || 'medium').toLowerCase()}`}>{t.priority}</span></td>
-                          <td><span className={`task-status-badge ${(t.status || 'Assigned').toLowerCase().replace(' ', '-')}`}>{t.status}</span></td>
-                          <td>
-                            {t.status === 'Assigned' && <button onClick={() => handleTaskAction(t.id, 'In Progress')} className="btn-action-task start">Start</button>}
-                            {t.status === 'In Progress' && <button onClick={() => handleTaskAction(t.id, 'Completed')} className="btn-action-task complete">Complete</button>}
-                            {t.status === 'Completed' && <span style={{ color: '#16a34a', fontWeight: 700 }}>✓ Done</span>}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
+            <EmployeeTasksSection
+              tasks={tasks}
+              title="📋 My CRM Tasks"
+              subtitle="Assigned tasks from Admin"
+              accentColor="#059669"
+              accentTintBg="#ecfdf5"
+              accentTintText="#065f46"
+              onUpdateTask={handleTaskAction}
+            />
           )}
                 {/* ================= LEAD DETAILS MODAL ================= */}
       {viewLead && (
@@ -1373,35 +1152,7 @@ export default function CrmDashboard() {
 
 
           {/* ================= VIEW 6: WORK LOG ================= */}
-          {activeTab === 'worklog' && (
-            <div>
-              <div className="greeting-header">
-                <h1>⏱️ My Work Log History</h1>
-                <p>Recorded sessions and break times</p>
-              </div>
-              <div className="panel-card">
-                <div className="panel-title"><span>Session Records</span></div>
-                {safeWorkLogs.length === 0 ? (
-                  <p style={{ color: '#94a3b8', textAlign: 'center', padding: 35 }}>No past sessions found.</p>
-                ) : (
-                  <table className="dash-table">
-                    <thead><tr><th>Date</th><th>Login Time</th><th>Logout Time</th><th>Break Minutes</th><th>Status</th></tr></thead>
-                    <tbody>
-                      {safeWorkLogs.map(log => (
-                        <tr key={log.id}>
-                          <td><strong>{formatDate(log.login_time)}</strong></td>
-                          <td>{formatTime(log.login_time)}</td>
-                          <td>{log.logout_time ? formatTime(log.logout_time) : 'In Progress'}</td>
-                          <td>{log.break_minutes || 0} mins</td>
-                          <td><span style={{ background: log.status === 'Working' ? '#dcfce7' : '#f1f5f9', color: log.status === 'Working' ? '#15803d' : '#64748b', padding: '3px 8px', borderRadius: 12, fontSize: 11, fontWeight: 600 }}>{log.status}</span></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          )}
+          {activeTab === 'worklog' && <EmployeeWorkLogSection workLogs={safeWorkLogs} />}
 
           {/* ================= VIEW 7: BUSINESS & CLIENT DOCUMENTS ================= */}
           {activeTab === 'documents' && (
