@@ -589,7 +589,7 @@ export default function AdminDashboard() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <div>
                   <h3 style={{ margin: 0, color: '#0f172a', fontSize: '16px', fontWeight: 700 }}>
-                    🍩 Department Headcount Distribution
+                    Department Headcount Distribution
                   </h3>
                   <small style={{ color: '#64748b', fontSize: '12px' }}>Operational module allocation</small>
                 </div>
