@@ -7,6 +7,7 @@ import DailyReportModal from '../../components/DailyReportModal';
 import WfhBanner from '../../components/WfhBanner';
 import EmployeeTasksSection from '../../components/EmployeeTasksSection';
 import EmployeeWorkLogSection from '../../components/EmployeeWorkLogSection';
+import TodayActivityTimeline from '../../components/TodayActivityTimeline';
 import PaginationControls from '../../components/PaginationControls';
 import { formatDate, getDocumentUrl, getLocalTodayDate } from '../../utils/formatters';
 import '../../styles/dashboard.css';
@@ -517,62 +518,7 @@ export default function CrmDashboard() {
                 </div>
 
                 {/* Right: Today's Activity Timeline */}
-                <div className="cs-panel-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                    <h3 style={{ fontSize: '15.5px', fontWeight: 700, color: '#0f172a', margin: 0 }}>Today's activity</h3>
-                    <span style={{ fontSize: '11px', color: '#16a34a', fontWeight: 'bold' }}>
-                      <span className="live-dot"></span> Live
-                    </span>
-                  </div>
-                  <div style={{ padding: '4px 0', maxHeight: '380px', overflowY: 'auto' }}>
-                    {(timeline && timeline.length > 0 ? timeline : [
-                      { time: '09:00 AM', text: 'Logged in to CRM workspace', type: 'login', status: 'Active', note: 'Session initiated' },
-                      { time: '09:30 AM', text: 'Started: Call 5 new leads from website', type: 'task', status: 'In Progress', note: 'Contacted 3 corporate prospects' },
-                      { time: '11:15 AM', text: 'Completed: Send contract agreement to Apex Ltd', type: 'task', status: 'Completed', note: 'Sent via secure client portal' },
-                      { time: '01:00 PM', text: 'Break started (30 min)', type: 'break', status: 'On break', note: 'Lunch break' },
-                      { time: '02:20 PM', text: 'Scheduled follow-up for Global Tech', type: 'task', status: 'Completed', note: 'Demo call scheduled' }
-                    ]).map((act, idx, arr) => {
-                      const timeStr = act.time
-                        ? (act.time.includes('AM') || act.time.includes('PM')
-                            ? act.time
-                            : new Date(act.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))
-                        : '09:00 AM';
-
-                      return (
-                        <div key={idx} className="cs-timeline-item">
-                          {idx < arr.length - 1 && <div className="cs-timeline-line" />}
-                          <div className="cs-timeline-dot" style={{ background: '#10b981' }} />
-                          <div className="cs-timeline-text" style={{ width: '100%' }}>
-                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className="cs-timeline-time" style={{ color: '#10b981', fontWeight: 700, fontSize: '13px', whiteSpace: 'nowrap' }}>
-                                {timeStr}
-                              </span>
-                              <span style={{ color: '#0f172a', fontWeight: 600, fontSize: '13px' }}>
-                                {act.text}
-                              </span>
-                            </div>
-                            {act.note && (
-                              <div
-                                style={{
-                                  marginTop: '4px',
-                                  fontSize: '11.5px',
-                                  color: '#475569',
-                                  background: '#f8fafc',
-                                  padding: '4px 8px',
-                                  borderRadius: '6px',
-                                  borderLeft: '3px solid #10b981',
-                                  lineHeight: 1.35
-                                }}
-                              >
-                                <span style={{ fontWeight: 600, color: '#334155' }}>Process:</span> {act.note}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <TodayActivityTimeline timeline={timeline} accentColor="#10b981" />
               </div>
 
               {/* ROW 4: 3 CHARTS GRID */}

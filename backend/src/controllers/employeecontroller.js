@@ -168,16 +168,22 @@ exports.getDashboardData = async (req, res) => {
       });
     });
 
-    // Also include tasks that have completed_at or started_at today even if task_updates wasn't recorded yet
+    // Also include tasks that were started or completed TODAY even if task_updates wasn't recorded
     const [todayTasks] = await pool.query(
-      `SELECT id, title, status, started_at, completed_at, remarks 
+      `SELECT id, title, status, started_at, completed_at, remarks,
+              (started_at IS NOT NULL AND DATE(started_at) = CURDATE()) AS started_today,
+              (completed_at IS NOT NULL AND DATE(completed_at) = CURDATE()) AS completed_today
        FROM tasks 
-       WHERE assigned_to = ? AND (DATE(started_at) = CURDATE() OR DATE(completed_at) = CURDATE() OR status IN ('In Progress', 'Completed'))`,
+       WHERE assigned_to = ?
+         AND (
+           (started_at IS NOT NULL AND DATE(started_at) = CURDATE())
+           OR (completed_at IS NOT NULL AND DATE(completed_at) = CURDATE())
+         )`,
       [userId]
     );
 
     todayTasks.forEach(t => {
-      if (t.started_at && !updates.some(u => u.task_id === t.id && u.new_status === 'In Progress')) {
+      if (t.started_today && !updates.some(u => u.task_id === t.id && u.new_status === 'In Progress')) {
         timeline.push({
           id: `t-start-${t.id}`,
           time: t.started_at,
@@ -188,7 +194,7 @@ exports.getDashboardData = async (req, res) => {
           note: t.remarks || 'Work started on task'
         });
       }
-      if (t.completed_at && !updates.some(u => u.task_id === t.id && u.new_status === 'Completed')) {
+      if (t.completed_today && !updates.some(u => u.task_id === t.id && u.new_status === 'Completed')) {
         timeline.push({
           id: `t-comp-${t.id}`,
           time: t.completed_at,

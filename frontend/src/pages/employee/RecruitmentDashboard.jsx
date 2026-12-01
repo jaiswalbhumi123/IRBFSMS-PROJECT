@@ -9,6 +9,7 @@ import DailyReportModal from '../../components/DailyReportModal';
 import WfhBanner from '../../components/WfhBanner';
 import EmployeeTasksSection from '../../components/EmployeeTasksSection';
 import EmployeeWorkLogSection from '../../components/EmployeeWorkLogSection';
+import TodayActivityTimeline from '../../components/TodayActivityTimeline';
 import PaginationControls from '../../components/PaginationControls';
 import { getDocumentUrl, exportToCsv } from '../../utils/formatters';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
@@ -700,71 +701,7 @@ export default function RecruitmentDashboard() {
                 </div>
 
                 {/* Right: Today's Activity */}
-                <div className="cs-panel-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                    <h3 style={{ fontSize: '15.5px', fontWeight: 700, color: '#0f172a', margin: 0 }}>Today's activity</h3>
-                    <span style={{ fontSize: '11px', color: '#16a34a', fontWeight: 'bold' }}>
-                      <span className="live-dot"></span> Live
-                    </span>
-                  </div>
-                  <div style={{ padding: '4px 0', maxHeight: '380px', overflowY: 'auto' }}>
-                    {(timeline && timeline.length > 0 ? timeline : [
-                      { time: '09:02 AM', text: 'Logged in to workspace', type: 'login', status: 'Active', note: 'Session started' },
-                      { time: '09:15 AM', text: 'Started: Screen 10 resumes for Software Developer', type: 'task', status: 'In Progress', note: 'Reviewing candidates technical skills & project history' },
-                      { time: '10:40 AM', text: 'Completed: Call 5 shortlisted candidates', type: 'task', status: 'Completed', note: 'Contacted candidates, availability confirmed for tech interviews' },
-                      { time: '11:30 AM', text: 'Break started (20 min)', type: 'break', status: 'On break', note: 'Scheduled morning break' },
-                      { time: '12:10 PM', text: 'Completed: Update candidate status in system', type: 'task', status: 'Completed', note: 'Updated 4 candidate profiles to Shortlisted in pipeline' }
-                    ]).map((act, idx, arr) => {
-                      const isComp = act.status === 'Completed' || (act.text && act.text.toLowerCase().includes('completed'));
-                      const isInProg = act.status === 'In Progress' || (act.text && act.text.toLowerCase().includes('started'));
-                      const isBreakAct = act.type === 'break' || (act.text && act.text.toLowerCase().includes('break'));
-                      
-                      const timeStr = act.time
-                        ? (act.time.includes('AM') || act.time.includes('PM')
-                            ? act.time
-                            : new Date(act.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))
-                        : '09:00 AM';
-
-                      return (
-                        <div key={idx} className="cs-timeline-item">
-                          {idx < arr.length - 1 && <div className="cs-timeline-line" />}
-                          <div
-                            className="cs-timeline-dot"
-                            style={{
-                              background: '#2563eb'
-                            }}
-                          />
-                          <div className="cs-timeline-text" style={{ width: '100%' }}>
-                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className="cs-timeline-time" style={{ color: '#2563eb', fontWeight: 700, fontSize: '13px', whiteSpace: 'nowrap' }}>
-                                {timeStr}
-                              </span>
-                              <span style={{ color: '#0f172a', fontWeight: 600, fontSize: '13px' }}>
-                                {act.text}
-                              </span>
-                            </div>
-                            {act.note && (
-                              <div
-                                style={{
-                                  marginTop: '4px',
-                                  fontSize: '11.5px',
-                                  color: '#475569',
-                                  background: '#f8fafc',
-                                  padding: '4px 8px',
-                                  borderRadius: '6px',
-                                  borderLeft: '3px solid #2563eb',
-                                  lineHeight: 1.35
-                                }}
-                              >
-                                <span style={{ fontWeight: 600, color: '#334155' }}>Process:</span> {act.note}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <TodayActivityTimeline timeline={timeline} accentColor="#2563eb" />
               </div>
 
               {/* ROW 4: 3 CHARTS GRID */}
@@ -1013,23 +950,24 @@ export default function RecruitmentDashboard() {
                             </span>
                           </td>
                           <td>
-  <div style={{ display: 'flex', gap: '6px' }}>
-    <button onClick={() => setViewJob(job)} style={{ padding: '4px 8px', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', borderRadius: 6, cursor: 'pointer', fontSize: 11.5, fontWeight: 600 }}>View</button>
-    
-    {/* Naya Edit Button */}
-    <button onClick={() => setEditingJob(job)} style={{ padding: '4px 8px', background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: 6, cursor: 'pointer', fontSize: 11.5, fontWeight: 600 }}>Edit</button>
-    
-    {/* Naya Delete Button */}
-    <button onClick={() => handleDeleteJob(job.id)} style={{ padding: '4px 8px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontSize: 11.5, fontWeight: 600 }}>Delete</button>
-  </div>
-</td>
-                          <td>
-                            <div style={{ display: 'flex', gap: 6 }}>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                               <button
                                 onClick={() => setViewJob(job)}
-                                style={{ padding: '4px 8px', fontSize: 11.5, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', borderRadius: 6, cursor: 'pointer', fontWeight: 600 }}
+                                style={{ padding: '4px 8px', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe', borderRadius: 6, cursor: 'pointer', fontSize: 11.5, fontWeight: 600 }}
                               >
                                 View
+                              </button>
+                              <button
+                                onClick={() => setEditingJob(job)}
+                                style={{ padding: '4px 8px', background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: 6, cursor: 'pointer', fontSize: 11.5, fontWeight: 600 }}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                onClick={() => handleDeleteJob(job.id)}
+                                style={{ padding: '4px 8px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontSize: 11.5, fontWeight: 600 }}
+                              >
+                                Delete
                               </button>
                               <button
                                 onClick={() => handleToggleJobStatus(job.id, job.status)}

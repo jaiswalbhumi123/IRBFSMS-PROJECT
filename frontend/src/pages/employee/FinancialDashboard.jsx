@@ -7,6 +7,7 @@ import DailyReportModal from '../../components/DailyReportModal';
 import WfhBanner from '../../components/WfhBanner';
 import EmployeeTasksSection from '../../components/EmployeeTasksSection';
 import EmployeeWorkLogSection from '../../components/EmployeeWorkLogSection';
+import TodayActivityTimeline from '../../components/TodayActivityTimeline';
 import PaginationControls from '../../components/PaginationControls';
 import { getDocumentUrl } from '../../utils/formatters';
 import '../../styles/dashboard.css';
@@ -407,62 +408,7 @@ export default function FinancialDashboard() {
                 </div>
 
                 {/* Right: Today's Activity Timeline */}
-                <div className="cs-panel-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                    <h3 style={{ fontSize: '15.5px', fontWeight: 700, color: '#0f172a', margin: 0 }}>Today's activity</h3>
-                    <span style={{ fontSize: '11px', color: '#16a34a', fontWeight: 'bold' }}>
-                      <span className="live-dot"></span> Live
-                    </span>
-                  </div>
-                  <div style={{ padding: '4px 0', maxHeight: '380px', overflowY: 'auto' }}>
-                    {(data?.timeline && data.timeline.length > 0 ? data.timeline : [
-                      { time: '09:05 AM', text: 'Logged in to Financial workspace', type: 'login', status: 'Active', note: 'Session initiated' },
-                      { time: '09:40 AM', text: 'Started: Verify income docs for Rajesh Kumar', type: 'task', status: 'In Progress', note: 'Salary slip and Bank statements reviewed' },
-                      { time: '11:20 AM', text: 'Completed: Upload PAN & Aadhaar for Platinum card', type: 'task', status: 'Completed', note: 'KYC verified with issuing partner' },
-                      { time: '01:10 PM', text: 'Break started (30 min)', type: 'break', status: 'On break', note: 'Lunch break' },
-                      { time: '02:40 PM', text: 'Submitted: Personal Loan file to underwriting', type: 'task', status: 'Completed', note: 'File moved to credit assessment stage' }
-                    ]).map((act, idx, arr) => {
-                      const timeStr = act.time
-                        ? (act.time.includes('AM') || act.time.includes('PM')
-                            ? act.time
-                            : new Date(act.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))
-                        : '09:00 AM';
-
-                      return (
-                        <div key={idx} className="cs-timeline-item">
-                          {idx < arr.length - 1 && <div className="cs-timeline-line" />}
-                          <div className="cs-timeline-dot" style={{ background: '#8b5cf6' }} />
-                          <div className="cs-timeline-text" style={{ width: '100%' }}>
-                            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className="cs-timeline-time" style={{ color: '#8b5cf6', fontWeight: 700, fontSize: '13px', whiteSpace: 'nowrap' }}>
-                                {timeStr}
-                              </span>
-                              <span style={{ color: '#0f172a', fontWeight: 600, fontSize: '13px' }}>
-                                {act.text}
-                              </span>
-                            </div>
-                            {act.note && (
-                              <div
-                                style={{
-                                  marginTop: '4px',
-                                  fontSize: '11.5px',
-                                  color: '#475569',
-                                  background: '#f8fafc',
-                                  padding: '4px 8px',
-                                  borderRadius: '6px',
-                                  borderLeft: '3px solid #8b5cf6',
-                                  lineHeight: 1.35
-                                }}
-                              >
-                                <span style={{ fontWeight: 600, color: '#334155' }}>Process:</span> {act.note}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <TodayActivityTimeline timeline={data?.timeline} accentColor="#8b5cf6" />
               </div>
 
               {/* ROW 4: 3 CHARTS GRID */}
