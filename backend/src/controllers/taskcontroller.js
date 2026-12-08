@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const { broadcastEvent } = require('../utils/realtime');
+const { logAudit, createNotification } = require('../utils/auditLogger');
 
 // 1. Admin naya task assign karega
 exports.createTask = async (req, res) => {
@@ -22,6 +23,23 @@ exports.createTask = async (req, res) => {
       'INSERT INTO task_updates (task_id, user_id, old_status, new_status, note) VALUES (?, ?, ?, ?, ?)',
       [result.insertId, assigned_to, null, 'Assigned', 'Task assigned by Admin']
     );
+
+    await createNotification({
+      userId: assigned_to,
+      title: 'New Task Assigned',
+      message: `You have been assigned "${title}" (${module}, Priority: ${priority || 'Medium'}).`,
+      type: 'task',
+    });
+
+    await logAudit({
+      userId: assigned_by,
+      action: 'TASK_CREATED',
+      entityType: 'task',
+      entityId: result.insertId,
+      oldValue: null,
+      newValue: 'Assigned',
+      details: `Assigned "${title}" (${module}) to user #${assigned_to}`,
+    });
 
     try {
       broadcastEvent('TASK_CREATED', { taskId: result.insertId, assigned_to, module, title });

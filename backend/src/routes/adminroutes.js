@@ -10,7 +10,8 @@ const {
   updateWfhStatus,
   createWfhRequest,
   getReportsAnalytics,
-  getEmployeeDetailedProfile
+  getEmployeeDetailedProfile,
+  getAuditLogs
 } = require('../controllers/admincontroller');
 const { protect, adminOnly } = require('../middleware/authmiddleware');
 
@@ -29,9 +30,12 @@ router.post('/users', protect, adminOnly, createUser);
 // Screen 11: Work From Home (WFH) Requests
 router.get('/wfh-requests', protect, adminOnly, getWfhRequests);
 router.put('/wfh-requests/:id', protect, adminOnly, updateWfhStatus);
-router.post('/wfh-requests', protect, createWfhRequest);
+router.post('/wfh-requests', protect, adminOnly, createWfhRequest);
 
 // Screen 13: Reports & Analytics
 router.get('/reports-analytics', protect, adminOnly, getReportsAnalytics);
+
+// Audit Logs
+router.get('/audit-logs', protect, adminOnly, getAuditLogs);
 
 module.exports = router;

@@ -202,13 +202,13 @@ exports.applyLoan = async (req, res) => {
 
     const applicationId = `LOAN-${result.insertId}`;
 
-    // Also link into documents table if file uploaded
+    // Also link into documents table if file uploaded (uploaded_by is users.id FK, so keep NULL for customer uploads)
     if (req.file) {
       try {
         await pool.query(
           `INSERT INTO documents (reference_id, reference_type, document_type, file_path, uploaded_by, uploaded_at)
-           VALUES (?, 'Loan', 'Customer KYC/Income Proof', ?, ?, NOW())`,
-          [result.insertId, required_documents, customerId || 1]
+           VALUES (?, 'Loan', 'Customer KYC/Income Proof', ?, NULL, NOW())`,
+          [result.insertId, required_documents]
         );
       } catch (docErr) {
         console.warn('Document linkage error:', docErr.message);
@@ -281,8 +281,8 @@ exports.applyCreditCard = async (req, res) => {
       try {
         await pool.query(
           `INSERT INTO documents (reference_id, reference_type, document_type, file_path, uploaded_by, uploaded_at)
-           VALUES (?, 'CreditCard', 'Customer Card Verification Document', ?, ?, NOW())`,
-          [result.insertId, required_documents, customerId || 1]
+           VALUES (?, 'CreditCard', 'Customer Card Verification Document', ?, NULL, NOW())`,
+          [result.insertId, required_documents]
         );
       } catch (docErr) {
         console.warn('Document linkage error:', docErr.message);
@@ -415,7 +415,6 @@ exports.trackApplication = async (req, res) => {
           type: 'Loan',
           productTitle: item.loan_type || 'Personal Loan',
           applicant_name: item.applicant_name,
-          contact_details: item.contact_details,
           amount: item.loan_amount_requested,
           city: item.city,
           purpose: item.purpose,
@@ -435,7 +434,6 @@ exports.trackApplication = async (req, res) => {
           type: 'Credit Card',
           productTitle: item.required_product || 'Platinum Card',
           applicant_name: item.applicant_name,
-          contact_details: item.mobile_number,
           amount: item.monthly_income,
           city: item.city,
           employment_type: item.employment_type,
@@ -454,7 +452,6 @@ exports.trackApplication = async (req, res) => {
           type: 'Loan',
           productTitle: item.loan_type || 'Personal Loan',
           applicant_name: item.applicant_name,
-          contact_details: item.contact_details,
           amount: item.loan_amount_requested,
           city: item.city,
           purpose: item.purpose,
@@ -473,7 +470,6 @@ exports.trackApplication = async (req, res) => {
             type: 'Credit Card',
             productTitle: item.required_product || 'Platinum Card',
             applicant_name: item.applicant_name,
-            contact_details: item.mobile_number,
             amount: item.monthly_income,
             city: item.city,
             employment_type: item.employment_type,

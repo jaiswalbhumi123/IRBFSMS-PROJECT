@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "check": "node scripts/check_data.js"
+    "check": "node scripts/check_data.js",
+    "backup": "node scripts/backup_db.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

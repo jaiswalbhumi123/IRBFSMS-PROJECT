@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const path = require('path');
 const fs = require('fs');
+const { logAudit } = require('../utils/auditLogger');
 
 // 1. Generic & Multi-Module Document Upload
 exports.uploadDocument = async (req, res) => {
@@ -81,7 +82,7 @@ exports.getDocuments = async (req, res) => {
       LEFT JOIN leads ld ON d.reference_type = 'Lead' AND d.reference_id = ld.id
       LEFT JOIN loan_applications la ON d.reference_type = 'Loan' AND d.reference_id = la.id
       LEFT JOIN credit_card_applications ca ON d.reference_type = 'CreditCard' AND d.reference_id = ca.id
-      WHERE 1=1
+      WHERE d.deleted_at IS NULL
     `;
     const params = [];
 
@@ -113,8 +114,44 @@ exports.getDocuments = async (req, res) => {
   }
 };
 
-// 3. Delete Document
+// 3. Delete Document (Soft delete — keep physical file intact for restore)
 exports.deleteDocument = async (req, res) => {
+  try {
+    const docId = req.params.id;
+    const [docs] = await pool.query(
+      'SELECT * FROM documents WHERE id = ? AND deleted_at IS NULL',
+      [docId]
+    );
+    if (docs.length === 0) {
+      return res.status(404).json({ message: 'Document nahi mila' });
+    }
+
+    const doc = docs[0];
+
+    await pool.query(
+      'UPDATE documents SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL',
+      [docId]
+    );
+
+    await logAudit({
+      userId: req.user?.id,
+      action: 'DOCUMENT_SOFT_DELETED',
+      entityType: 'document',
+      entityId: docId,
+      oldValue: 'active',
+      newValue: 'deleted',
+      details: `${doc.document_type || 'Document'} (${doc.reference_type || 'General'} #${doc.reference_id || 'N/A'})`,
+    });
+
+    res.json({ message: 'Document deleted successfully' });
+  } catch (err) {
+    console.error('deleteDocument error:', err);
+    res.status(500).json({ message: 'Server error deleting document' });
+  }
+};
+
+// 4. Restore Soft-Deleted Document
+exports.restoreDocument = async (req, res) => {
   try {
     const docId = req.params.id;
     const [docs] = await pool.query('SELECT * FROM documents WHERE id = ?', [docId]);
@@ -123,23 +160,26 @@ exports.deleteDocument = async (req, res) => {
     }
 
     const doc = docs[0];
-
-    // Delete DB record
-    await pool.query('DELETE FROM documents WHERE id = ?', [docId]);
-
-    // Optional: Delete physical file if exists
-    if (doc.file_path && doc.file_path.startsWith('/uploads/')) {
-      const fileName = path.basename(doc.file_path);
-      const fullPath = path.join(__dirname, '../../uploads', fileName);
-      if (fs.existsSync(fullPath)) {
-        try { fs.unlinkSync(fullPath); } catch (e) { /* ignore disk delete err */ }
-      }
+    if (!doc.deleted_at) {
+      return res.status(400).json({ message: 'Document is already active' });
     }
 
-    res.json({ message: 'Document deleted successfully' });
+    await pool.query('UPDATE documents SET deleted_at = NULL WHERE id = ?', [docId]);
+
+    await logAudit({
+      userId: req.user?.id,
+      action: 'DOCUMENT_RESTORED',
+      entityType: 'document',
+      entityId: docId,
+      oldValue: 'deleted',
+      newValue: 'active',
+      details: `${doc.document_type || 'Document'} (${doc.reference_type || 'General'} #${doc.reference_id || 'N/A'})`,
+    });
+
+    res.json({ message: 'Document restored successfully' });
   } catch (err) {
-    console.error('deleteDocument error:', err);
-    res.status(500).json({ message: 'Server error deleting document' });
+    console.error('restoreDocument error:', err);
+    res.status(500).json({ message: 'Server error restoring document' });
   }
 };
 

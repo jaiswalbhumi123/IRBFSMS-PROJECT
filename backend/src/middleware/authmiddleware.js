@@ -27,6 +27,28 @@ exports.protect = (req, res, next) => {
 };
 
 /**
+ * Restricts route access to authenticated Staff users (Admin or Employee),
+ * blocking Customer portal tokens from internal management APIs.
+ */
+exports.staffOnly = (req, res, next) => {
+  const role = req.user?.role?.toLowerCase();
+  if (!req.user || (role !== 'admin' && role !== 'employee')) {
+    return res.status(403).json({ message: 'Staff access only' });
+  }
+  next();
+};
+
+/**
+ * Restricts route access strictly to Customer Portal users.
+ */
+exports.customerOnly = (req, res, next) => {
+  if (!req.user || req.user.role?.toLowerCase() !== 'customer') {
+    return res.status(403).json({ message: 'Customer access only' });
+  }
+  next();
+};
+
+/**
  * Restricts route access strictly to Admin role.
  */
 exports.adminOnly = (req, res, next) => {

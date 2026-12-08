@@ -29,8 +29,8 @@ exports.validateLogin = [
 
 // Job add karne ke liye Rules (Tujhe aise hi aur bhi bana sakti hai)
 exports.validateJob = [
-  body('title').trim().notEmpty().withMessage('Job title is required').escape(),
-  body('department').notEmpty().withMessage('Department is required'),
+  body('title').trim().notEmpty().withMessage('Job title is required'),
+  body('department').trim().notEmpty().withMessage('Department is required'),
   
   (req, res, next) => {
     const errors = validationResult(req);

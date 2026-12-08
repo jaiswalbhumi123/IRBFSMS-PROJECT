@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { logAudit } = require('../utils/auditLogger');
 
 // ================= 1. LOAN APPLICATIONS MANAGEMENT =================
 
@@ -105,7 +106,27 @@ exports.updateLoanStatus = async (req, res) => {
       return res.status(400).json({ message: 'Status is required' });
     }
 
+    const [existing] = await pool.query(
+      'SELECT id, applicant_name, status FROM loan_applications WHERE id = ?',
+      [req.params.id]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ message: 'Loan application not found' });
+    }
+
+    const oldStatus = existing[0].status;
     await pool.query('UPDATE loan_applications SET status = ? WHERE id = ?', [status, req.params.id]);
+
+    await logAudit({
+      userId: req.user?.id,
+      action: 'LOAN_STATUS_UPDATED',
+      entityType: 'loan_application',
+      entityId: req.params.id,
+      oldValue: oldStatus,
+      newValue: status,
+      details: `Applicant: ${existing[0].applicant_name}`,
+    });
+
     res.json({ message: 'Loan application status updated successfully' });
   } catch (err) {
     console.error('updateLoanStatus error:', err);
@@ -216,7 +237,27 @@ exports.updateCreditCardStatus = async (req, res) => {
       return res.status(400).json({ message: 'Status is required' });
     }
 
+    const [existing] = await pool.query(
+      'SELECT id, applicant_name, status FROM credit_card_applications WHERE id = ?',
+      [req.params.id]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ message: 'Credit card application not found' });
+    }
+
+    const oldStatus = existing[0].status;
     await pool.query('UPDATE credit_card_applications SET status = ? WHERE id = ?', [status, req.params.id]);
+
+    await logAudit({
+      userId: req.user?.id,
+      action: 'CREDIT_CARD_STATUS_UPDATED',
+      entityType: 'credit_card_application',
+      entityId: req.params.id,
+      oldValue: oldStatus,
+      newValue: status,
+      details: `Applicant: ${existing[0].applicant_name}`,
+    });
+
     res.json({ message: 'Credit card application status updated successfully' });
   } catch (err) {
     console.error('updateCreditCardStatus error:', err);
@@ -351,7 +392,7 @@ exports.getFinancialDocuments = async (req, res) => {
       LEFT JOIN users u ON d.uploaded_by = u.id
       LEFT JOIN loan_applications la ON d.reference_type = 'Loan' AND d.reference_id = la.id
       LEFT JOIN credit_card_applications ca ON d.reference_type = 'CreditCard' AND d.reference_id = ca.id
-      WHERE d.reference_type IN ('Loan', 'CreditCard')
+      WHERE d.reference_type IN ('Loan', 'CreditCard') AND d.deleted_at IS NULL
       ORDER BY d.uploaded_at DESC
     `;
     const [docs] = await pool.query(query);

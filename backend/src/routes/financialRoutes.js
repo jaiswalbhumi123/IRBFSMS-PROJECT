@@ -14,30 +14,32 @@ const {
   getFinancialDocuments,
   getCustomerHistory
 } = require('../controllers/financialcontroller');
-const { protect } = require('../middleware/authmiddleware');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
 const upload = require('../middleware/uploadmiddleware');
 
+router.use(protect, staffOnly);
+
 // 1. Stats & KPIs
-router.get('/stats', protect, getFinancialStats);
-router.get('/dashboard-stats', protect, getFinancialStats);
+router.get('/stats', getFinancialStats);
+router.get('/dashboard-stats', getFinancialStats);
 
 // 2. Loans
-router.post('/loans', protect, createLoanApp);
-router.get('/loans', protect, getLoanApps);
-router.get('/loans/:id', protect, getLoanAppById);
-router.put('/loans/:id/status', protect, updateLoanStatus);
+router.post('/loans', createLoanApp);
+router.get('/loans', getLoanApps);
+router.get('/loans/:id', getLoanAppById);
+router.put('/loans/:id/status', updateLoanStatus);
 
 // 3. Credit Cards
-router.post('/credit-cards', protect, createCreditCardApp);
-router.get('/credit-cards', protect, getCreditCardApps);
-router.get('/credit-cards/:id', protect, getCreditCardAppById);
-router.put('/credit-cards/:id/status', protect, updateCreditCardStatus);
+router.post('/credit-cards', createCreditCardApp);
+router.get('/credit-cards', getCreditCardApps);
+router.get('/credit-cards/:id', getCreditCardAppById);
+router.put('/credit-cards/:id/status', updateCreditCardStatus);
 
 // 4. KYC Documents
-router.get('/documents', protect, getFinancialDocuments);
-router.post('/documents', protect, upload.single('document'), uploadDocument);
+router.get('/documents', getFinancialDocuments);
+router.post('/documents', upload.handleSingle('document'), uploadDocument);
 
 // 5. Customer History
-router.get('/customer-history/:email', protect, getCustomerHistory);
+router.get('/customer-history/:email', getCustomerHistory);
 
 module.exports = router;

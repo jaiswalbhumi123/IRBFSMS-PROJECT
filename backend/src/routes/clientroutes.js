@@ -7,15 +7,17 @@ const {
   uploadClientDocument, 
   getClientDocuments 
 } = require('../controllers/clientcontroller');
-const { protect } = require('../middleware/authmiddleware');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
 const upload = require('../middleware/uploadmiddleware');
 
-router.post('/', protect, createClient);
-router.get('/', protect, getClients);
-router.put('/:id/status', protect, updateClientStatus);
+router.use(protect, staffOnly);
+
+router.post('/', createClient);
+router.get('/', getClients);
+router.put('/:id/status', updateClientStatus);
 
 // Client Documents
-router.get('/:id/documents', protect, getClientDocuments);
-router.post('/:id/documents', protect, upload.handleSingle('document'), uploadClientDocument);
+router.get('/:id/documents', getClientDocuments);
+router.post('/:id/documents', upload.handleSingle('document'), uploadClientDocument);
 
 module.exports = router;

@@ -330,12 +330,19 @@ exports.updateTaskStatus = async (req, res) => {
     const taskId = req.params.id;
     const userId = req.user.id;
 
-    // 1. Get current task
+    if (!['Assigned', 'In Progress', 'Completed'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid task status value' });
+    }
+
+    // 1. Get current task and verify assignment ownership (or Admin)
     const [tasks] = await pool.query('SELECT * FROM tasks WHERE id = ?', [taskId]);
     if (!tasks || tasks.length === 0) {
       return res.status(404).json({ message: 'Task not found' });
     }
     const currentTask = tasks[0];
+    if (currentTask.assigned_to !== userId && req.user.role?.toLowerCase() !== 'admin') {
+      return res.status(403).json({ message: 'Not authorized to update another employee task' });
+    }
     const oldStatus = currentTask.status;
 
     // 2. Update task
@@ -484,6 +491,69 @@ exports.applyWfh = async (req, res) => {
   } catch (err) {
     console.error('applyWfh error:', err);
     res.status(500).json({ message: 'Server error applying for WFH' });
+  }
+};
+
+// 10. GET MY IN-APP NOTIFICATIONS
+exports.getNotifications = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const [notifications] = await pool.query(
+      `SELECT id, user_id, title, message, type, is_read, created_at
+       FROM notifications
+       WHERE user_id = ?
+       ORDER BY created_at DESC, id DESC
+       LIMIT 50`,
+      [userId]
+    );
+    const [[unreadRow]] = await pool.query(
+      'SELECT COUNT(*) AS count FROM notifications WHERE user_id = ? AND is_read = 0',
+      [userId]
+    );
+
+    res.json({
+      unreadCount: unreadRow.count || 0,
+      notifications,
+    });
+  } catch (err) {
+    console.error('getNotifications error:', err);
+    res.status(500).json({ message: 'Server error fetching notifications' });
+  }
+};
+
+// 11. MARK SINGLE NOTIFICATION AS READ
+exports.markNotificationRead = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const [result] = await pool.query(
+      'UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?',
+      [req.params.id, userId]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Notification not found' });
+    }
+    res.json({ message: 'Notification marked as read' });
+  } catch (err) {
+    console.error('markNotificationRead error:', err);
+    res.status(500).json({ message: 'Server error updating notification' });
+  }
+};
+
+// 12. MARK ALL NOTIFICATIONS AS READ
+exports.markAllNotificationsRead = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const [result] = await pool.query(
+      'UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0',
+      [userId]
+    );
+    res.json({
+      message: 'All notifications marked as read',
+      updated: result.affectedRows,
+    });
+  } catch (err) {
+    console.error('markAllNotificationsRead error:', err);
+    res.status(500).json({ message: 'Server error updating notifications' });
   }
 };
 

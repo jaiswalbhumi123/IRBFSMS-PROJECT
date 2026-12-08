@@ -8,21 +8,25 @@ const {
   uploadCandidateResume,
   updateCandidate,
   deleteCandidate,
+  restoreCandidate,
   getCandidateById
 } = require('../controllers/candidatecontroller');
-const { protect } = require('../middleware/authmiddleware');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
 const upload = require('../middleware/uploadmiddleware');
 
+router.use(protect, staffOnly);
+
 // Recruitment Stats
-router.get('/stats', protect, getRecruitmentStats);
+router.get('/stats', getRecruitmentStats);
 
 // Candidates
-router.get('/', protect, getCandidates);
-router.post('/', protect, upload.single('resume'), createCandidate);
-router.post('/:id/resume', protect, upload.single('resume'), uploadCandidateResume);
-router.put('/:id/status', protect, updateCandidateStatus);
-router.put('/:id', protect, updateCandidate);
-router.delete('/:id', protect, deleteCandidate);
-router.get('/:id', protect, getCandidateById);
+router.get('/', getCandidates);
+router.post('/', upload.handleSingle('resume'), createCandidate);
+router.post('/:id/resume', upload.handleSingle('resume'), uploadCandidateResume);
+router.put('/:id/status', updateCandidateStatus);
+router.put('/:id/restore', restoreCandidate);
+router.put('/:id', updateCandidate);
+router.delete('/:id', deleteCandidate);
+router.get('/:id', getCandidateById);
 
 module.exports = router;

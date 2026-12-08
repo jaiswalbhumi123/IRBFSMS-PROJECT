@@ -1,11 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const { scheduleInterview, getInterviews, updateInterviewStatus } = require('../controllers/interviewcontroller');
-const { protect } = require('../middleware/authmiddleware');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
 
-router.post('/', protect, scheduleInterview);
-router.get('/', protect, getInterviews);
-router.put('/:id/status', protect, updateInterviewStatus);
+router.use(protect, staffOnly);
+
+router.post('/', scheduleInterview);
+router.get('/', getInterviews);
+router.put('/:id/status', updateInterviewStatus);
 
 module.exports = router;
 

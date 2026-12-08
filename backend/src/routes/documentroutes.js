@@ -3,15 +3,19 @@ const router = express.Router();
 const { 
   uploadDocument, 
   getDocuments, 
-  deleteDocument 
+  deleteDocument,
+  restoreDocument
 } = require('../controllers/documentcontroller');
-const { protect } = require('../middleware/authmiddleware');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
 const upload = require('../middleware/uploadmiddleware');
 
+router.use(protect, staffOnly);
+
 // Routes
-router.get('/', protect, getDocuments);
-router.post('/upload', protect, upload.single('file'), uploadDocument);
-router.delete('/:id', protect, deleteDocument);
+router.get('/', getDocuments);
+router.post('/upload', upload.handleSingle('file'), uploadDocument);
+router.put('/:id/restore', restoreDocument);
+router.delete('/:id', deleteDocument);
 
 module.exports = router;
 

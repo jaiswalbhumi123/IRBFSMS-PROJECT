@@ -7,13 +7,15 @@ const {
   updateFollowUp, 
   getCrmStats 
 } = require('../controllers/leadcontroller');
-const { protect } = require('../middleware/authmiddleware');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
 
-router.get('/stats', protect, getCrmStats);
-router.get('/dashboard-stats', protect, getCrmStats);
-router.get('/', protect, getLeads);
-router.post('/', protect, createLead);
-router.put('/:id/status', protect, updateLeadStatus);
-router.put('/:id/follow-up', protect, updateFollowUp);
+router.use(protect, staffOnly);
+
+router.get('/stats', getCrmStats);
+router.get('/dashboard-stats', getCrmStats);
+router.get('/', getLeads);
+router.post('/', createLead);
+router.put('/:id/status', updateLeadStatus);
+router.put('/:id/follow-up', updateFollowUp);
 
 module.exports = router;

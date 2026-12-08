@@ -1,12 +1,16 @@
 const express = require('express');
 const router = express.Router();
-const { protect } = require('../middleware/authmiddleware');
-const { getAllJobs, createJob, updateJobStatus, updateJob, deleteJob } = require('../controllers/jobcontroller');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
+const { validateJob } = require('../middleware/validationMiddleware');
+const { getAllJobs, createJob, updateJobStatus, updateJob, deleteJob, restoreJob } = require('../controllers/jobcontroller');
 
-router.get('/', protect, getAllJobs);
-router.post('/', protect, createJob);
-router.put('/:id/status', protect, updateJobStatus);
-router.put('/:id', protect, updateJob);
-router.delete('/:id', protect, deleteJob);
+router.use(protect, staffOnly);
+
+router.get('/', getAllJobs);
+router.post('/', validateJob, createJob);
+router.put('/:id/status', updateJobStatus);
+router.put('/:id/restore', restoreJob);
+router.put('/:id', updateJob);
+router.delete('/:id', deleteJob);
 
 module.exports = router;

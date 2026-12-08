@@ -9,12 +9,15 @@ const {
   submitDailyReport,
   getWorkLog,
   getMyWfhStatus,
-  applyWfh
+  applyWfh,
+  getNotifications,
+  markNotificationRead,
+  markAllNotificationsRead
 } = require('../controllers/employeecontroller');
-const { protect } = require('../middleware/authmiddleware');
+const { protect, staffOnly } = require('../middleware/authmiddleware');
 const { addClient } = require('../utils/realtime');
 
-router.use(protect); // All employee routes require JWT login
+router.use(protect, staffOnly); // All employee routes require authenticated staff JWT login
 
 // Real-Time SSE Stream for millisecond updates
 router.get('/live-stream', (req, res) => {
@@ -36,6 +39,9 @@ router.post('/daily-report', submitDailyReport);
 router.get('/work-log', getWorkLog);
 router.get('/my-wfh-status', getMyWfhStatus);
 router.post('/apply-wfh', applyWfh);
+router.get('/notifications', getNotifications);
+router.put('/notifications/read-all', markAllNotificationsRead);
+router.put('/notifications/:id/read', markNotificationRead);
 
 
 module.exports = router;

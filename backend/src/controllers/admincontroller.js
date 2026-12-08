@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const { broadcastEvent } = require('../utils/realtime');
+const { logAudit, createNotification } = require('../utils/auditLogger');
 
 // Helper to ensure WFH requests table exists and has seed data
 async function ensureWfhTable() {
@@ -487,16 +488,46 @@ exports.updateWfhStatus = async (req, res) => {
     if (!['Approved', 'Rejected'].includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
     }
+
+    const [existingWfh] = await pool.query(
+      'SELECT user_id, status FROM wfh_requests WHERE id = ?',
+      [req.params.id]
+    );
+    if (existingWfh.length === 0) {
+      return res.status(404).json({ message: 'WFH request not found' });
+    }
+
+    const previousStatus = existingWfh[0].status;
+    const targetUserId = existingWfh[0].user_id;
+
     await pool.query(
       `UPDATE wfh_requests SET status = ?, admin_remarks = ?, reviewed_at = NOW() WHERE id = ?`,
       [status, admin_remarks || null, req.params.id]
     );
 
+    await createNotification({
+      userId: targetUserId,
+      title: `WFH Request ${status}`,
+      message: admin_remarks
+        ? `Your Work From Home request was ${status.toLowerCase()}. Remarks: ${admin_remarks}`
+        : `Your Work From Home request was ${status.toLowerCase()}.`,
+      type: status === 'Approved' ? 'success' : 'warning',
+    });
+
+    await logAudit({
+      userId: req.user?.id,
+      action: 'WFH_STATUS_UPDATED',
+      entityType: 'wfh_request',
+      entityId: req.params.id,
+      oldValue: previousStatus,
+      newValue: status,
+      details: admin_remarks
+        ? `Employee #${targetUserId} — ${admin_remarks}`
+        : `Employee #${targetUserId}`,
+    });
+
     try {
-      const [reqRow] = await pool.query('SELECT user_id FROM wfh_requests WHERE id = ?', [req.params.id]);
-      if (reqRow.length > 0) {
-        broadcastEvent('WFH_STATUS_CHANGED', { id: req.params.id, userId: reqRow[0].user_id, status, admin_remarks });
-      }
+      broadcastEvent('WFH_STATUS_CHANGED', { id: req.params.id, userId: targetUserId, status, admin_remarks });
     } catch (e) {
       console.warn('Realtime broadcast warning:', e.message);
     }
@@ -634,14 +665,59 @@ exports.createUser = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const password_hash = await bcrypt.hash(password, salt);
 
-    await pool.query(
+    const [result] = await pool.query(
       `INSERT INTO users (name, email, password_hash, role, module, status) VALUES (?, ?, ?, ?, ?, 'Active')`,
       [name, email, password_hash, role || 'Employee', module || null]
     );
 
-    res.status(201).json({ message: 'User added successfully' });
+    await logAudit({
+      userId: req.user?.id,
+      action: 'USER_CREATED',
+      entityType: 'user',
+      entityId: result.insertId,
+      oldValue: null,
+      newValue: role || 'Employee',
+      details: `Created user ${name} (${email})${module ? ` [${module}]` : ''}`,
+    });
+
+    res.status(201).json({ message: 'User added successfully', userId: result.insertId });
   } catch (err) { 
     console.error('createUser error:', err);
     res.status(500).json({ message: err.message || 'Server error' }); 
+  }
+};
+
+// 10. Screen 14: Audit Logs Viewer
+exports.getAuditLogs = async (req, res) => {
+  try {
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isNaN(requestedLimit) ? 100 : Math.min(Math.max(requestedLimit, 1), 500);
+    const { entity_type, action } = req.query;
+
+    let query = `
+      SELECT al.*, u.name AS actor_name, u.email AS actor_email, u.role AS actor_role
+      FROM audit_logs al
+      LEFT JOIN users u ON al.user_id = u.id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (entity_type) {
+      query += ' AND al.entity_type = ?';
+      params.push(entity_type);
+    }
+    if (action) {
+      query += ' AND al.action = ?';
+      params.push(action);
+    }
+
+    query += ' ORDER BY al.created_at DESC, al.id DESC LIMIT ?';
+    params.push(limit);
+
+    const [logs] = await pool.query(query, params);
+    res.json(logs);
+  } catch (err) {
+    console.error('getAuditLogs error:', err);
+    res.status(500).json({ message: 'Server error fetching audit logs' });
   }
 };

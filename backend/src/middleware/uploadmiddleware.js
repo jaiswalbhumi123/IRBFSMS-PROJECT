@@ -35,7 +35,9 @@ const fileFilter = (req, file, cb) => {
   if (allowedMimeTypes.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Sirf PDF, Word Document (DOC/DOCX) aur Images (JPG/PNG) allowed hain!'), false);
+    const err = new Error('Sirf PDF, Word Document (DOC/DOCX) aur Images (JPG/PNG) allowed hain!');
+    err.statusCode = 400;
+    cb(err, false);
   }
 };
 

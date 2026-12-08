@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { logAudit } = require('../utils/auditLogger');
 
 // 1. Saari jobs fetch karne ka controller (With creator details)
 exports.getAllJobs = async (req, res) => {
@@ -7,6 +8,7 @@ exports.getAllJobs = async (req, res) => {
       `SELECT j.*, u.name as posted_by_name 
        FROM jobs j 
        LEFT JOIN users u ON j.created_by = u.id 
+       WHERE j.deleted_at IS NULL
        ORDER BY j.id DESC`
     );
     res.json(jobs);
@@ -70,7 +72,13 @@ exports.updateJobStatus = async (req, res) => {
       return res.status(400).json({ message: 'Invalid status value' });
     }
 
-    await pool.query('UPDATE jobs SET status = ? WHERE id = ?', [status, id]);
+    const [result] = await pool.query(
+      'UPDATE jobs SET status = ? WHERE id = ? AND deleted_at IS NULL',
+      [status, id]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Job not found' });
+    }
     res.json({ message: `Job status updated to ${status}` });
   } catch (err) {
     console.error('Update job status error:', err);
@@ -81,10 +89,13 @@ exports.updateJobStatus = async (req, res) => {
 exports.updateJob = async (req, res) => {
   try {
     const { title, department, description, qualification, experience_required, salary_range, location, openings, status } = req.body;
-    await pool.query(
-      `UPDATE jobs SET title=?, department=?, description=?, qualification=?, experience_required=?, salary_range=?, location=?, openings=?, status=? WHERE id=?`,
+    const [result] = await pool.query(
+      `UPDATE jobs SET title=?, department=?, description=?, qualification=?, experience_required=?, salary_range=?, location=?, openings=?, status=? WHERE id=? AND deleted_at IS NULL`,
       [title, department, description, qualification, experience_required, salary_range, location, openings, status, req.params.id]
     );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Job not found' });
+    }
     res.json({ message: 'Job updated successfully' });
   } catch (err) {
     console.error(err);
@@ -92,12 +103,63 @@ exports.updateJob = async (req, res) => {
   }
 };
 
-// 2. Job Delete karne ke liye
+// 2. Job Delete karne ke liye (Soft delete)
 exports.deleteJob = async (req, res) => {
   try {
-    await pool.query('DELETE FROM jobs WHERE id = ?', [req.params.id]);
+    const [existing] = await pool.query(
+      'SELECT id, title FROM jobs WHERE id = ? AND deleted_at IS NULL',
+      [req.params.id]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ message: 'Job not found' });
+    }
+
+    await pool.query('UPDATE jobs SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL', [req.params.id]);
+    await logAudit({
+      userId: req.user?.id,
+      action: 'JOB_SOFT_DELETED',
+      entityType: 'job',
+      entityId: req.params.id,
+      oldValue: 'active',
+      newValue: 'deleted',
+      details: `Soft-deleted job: ${existing[0].title}`,
+    });
+
     res.json({ message: 'Job deleted successfully' });
   } catch (err) {
+    console.error('Delete job error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// 3. Soft-deleted Job restore karne ke liye
+exports.restoreJob = async (req, res) => {
+  try {
+    const [existing] = await pool.query(
+      'SELECT id, title, deleted_at FROM jobs WHERE id = ?',
+      [req.params.id]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ message: 'Job not found' });
+    }
+    if (!existing[0].deleted_at) {
+      return res.status(400).json({ message: 'Job is already active' });
+    }
+
+    await pool.query('UPDATE jobs SET deleted_at = NULL WHERE id = ?', [req.params.id]);
+    await logAudit({
+      userId: req.user?.id,
+      action: 'JOB_RESTORED',
+      entityType: 'job',
+      entityId: req.params.id,
+      oldValue: 'deleted',
+      newValue: 'active',
+      details: `Restored job: ${existing[0].title}`,
+    });
+
+    res.json({ message: 'Job restored successfully' });
+  } catch (err) {
+    console.error('Restore job error:', err);
     res.status(500).json({ message: 'Server error' });
   }
 };

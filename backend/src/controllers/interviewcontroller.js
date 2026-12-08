@@ -17,7 +17,7 @@ exports.scheduleInterview = async (req, res) => {
 
     // Auto update candidate status to 'Interview Scheduled'
     await pool.query(
-      "UPDATE candidates SET status = 'Interview Scheduled' WHERE id = ? AND status IN ('Applied', 'Shortlisted')",
+      "UPDATE candidates SET status = 'Interview Scheduled' WHERE id = ? AND deleted_at IS NULL AND status IN ('Applied', 'Shortlisted')",
       [candidate_id]
     );
 
@@ -39,7 +39,8 @@ exports.getInterviews = async (req, res) => {
               COALESCE(j.title, 'General Position') AS job_title 
        FROM interviews i 
        LEFT JOIN candidates c ON i.candidate_id = c.id 
-       LEFT JOIN jobs j ON i.job_id = j.id 
+       LEFT JOIN jobs j ON i.job_id = j.id AND j.deleted_at IS NULL
+       WHERE (c.id IS NULL OR c.deleted_at IS NULL)
        ORDER BY i.interview_date DESC`
     );
     res.json(interviews);
@@ -59,7 +60,7 @@ exports.updateInterviewStatus = async (req, res) => {
     if (['Selected', 'Rejected'].includes(status)) {
       const [[interview]] = await pool.query('SELECT candidate_id FROM interviews WHERE id = ?', [req.params.id]);
       if (interview && interview.candidate_id) {
-        await pool.query('UPDATE candidates SET status = ? WHERE id = ?', [status, interview.candidate_id]);
+        await pool.query('UPDATE candidates SET status = ? WHERE id = ? AND deleted_at IS NULL', [status, interview.candidate_id]);
       }
     }
 

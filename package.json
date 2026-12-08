@@ -8,7 +8,8 @@
     "dev:frontend": "npm --prefix frontend run dev",
     "start:backend": "npm --prefix backend start",
     "build:frontend": "npm --prefix frontend run build",
-    "check:db": "npm --prefix backend run check"
+    "check:db": "npm --prefix backend run check",
+    "backup:db": "npm --prefix backend run backup"
   },
   "dependencies": {
     "express-rate-limit": "^8.7.4",

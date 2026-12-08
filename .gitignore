@@ -37,3 +37,7 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 *.sw?
+
+# MySQL Backups
+backend/backups/*
+!backend/backups/.gitkeep
