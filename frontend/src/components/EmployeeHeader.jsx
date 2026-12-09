@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { employeeService } from '../services/employeeService';
+import { createIdempotencyKey } from '../services/api';
 import DailyReportModal from './DailyReportModal';
 import { toast } from 'react-toastify';
 
@@ -26,6 +27,8 @@ export default function EmployeeHeader({
   const [showWfhModal, setShowWfhModal] = useState(false);
   const [wfhForm, setWfhForm] = useState({ start_date: '', end_date: '', reason: '' });
   const [submittingWfh, setSubmittingWfh] = useState(false);
+  const wfhKeyRef = useRef(null);
+  const breakKeyRef = useRef(null);
 
   const fetchWfhStatus = async () => {
     try {
@@ -49,14 +52,24 @@ export default function EmployeeHeader({
 
   const handleApplyWfh = async (e) => {
     e.preventDefault();
+    if (submittingWfh) return;
     setSubmittingWfh(true);
+    if (!wfhKeyRef.current) {
+      wfhKeyRef.current = createIdempotencyKey();
+    }
     try {
-      await employeeService.applyWfh(wfhForm);
+      await employeeService.applyWfh(wfhForm, {
+        headers: { 'Idempotency-Key': wfhKeyRef.current }
+      });
+      wfhKeyRef.current = null;
       toast.success('WFH application submitted to Admin!');
       setShowWfhModal(false);
       setWfhForm({ start_date: '', end_date: '', reason: '' });
       fetchWfhStatus();
     } catch (err) {
+      if (err.response?.status === 409) {
+        wfhKeyRef.current = null;
+      }
       toast.error(err.response?.data?.message || 'Failed to apply for WFH');
     } finally {
       setSubmittingWfh(false);
@@ -155,6 +168,7 @@ export default function EmployeeHeader({
 
   // Handle Break Toggle
   const handleBreakToggle = async () => {
+    if (loadingBreak) return;
     setLoadingBreak(true);
     try {
       if (isBreak) {
@@ -162,7 +176,13 @@ export default function EmployeeHeader({
         setIsBreak(false);
         if (onBreakChange) onBreakChange('Working');
       } else {
-        await employeeService.startBreak();
+        if (!breakKeyRef.current) {
+          breakKeyRef.current = createIdempotencyKey();
+        }
+        await employeeService.startBreak({
+          headers: { 'Idempotency-Key': breakKeyRef.current }
+        });
+        breakKeyRef.current = null;
         setIsBreak(true);
         if (onBreakChange) onBreakChange('Break');
       }

@@ -12,5 +12,5 @@ export const adminService = {
   getReportsAnalytics: () => api.get('/admin/reports-analytics').then((r) => r.data),
   getUsers: () => api.get('/admin/users').then((r) => r.data),
   createUser: (payload) => api.post('/admin/users', payload).then((r) => r.data),
-  assignTask: (payload) => api.post('/tasks', payload).then((r) => r.data)
+  assignTask: (payload, config = {}) => api.post('/tasks', payload, config).then((r) => r.data)
 };

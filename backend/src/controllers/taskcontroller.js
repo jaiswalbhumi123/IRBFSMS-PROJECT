@@ -12,6 +12,21 @@ exports.createTask = async (req, res) => {
       return res.status(400).json({ message: 'Title, module and assigned employee are required' });
     }
 
+    const [recentTask] = await pool.query(
+      `SELECT id FROM tasks
+       WHERE assigned_to = ? AND title = ? AND module = ?
+         AND created_at >= DATE_SUB(NOW(), INTERVAL 30 SECOND)
+       ORDER BY id DESC LIMIT 1`,
+      [assigned_to, title, module]
+    );
+    if (recentTask.length > 0) {
+      return res.status(200).json({
+        message: 'Task already assigned',
+        taskId: recentTask[0].id,
+        deduplicated: true,
+      });
+    }
+
     const [result] = await pool.query(
       `INSERT INTO tasks (title, description, module, assigned_by, assigned_to, priority, due_at, status) 
        VALUES (?, ?, ?, ?, ?, ?, ?, 'Assigned')`,

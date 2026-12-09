@@ -182,6 +182,25 @@ exports.applyLoan = async (req, res) => {
       required_documents = `/uploads/${req.file.filename}`;
     }
 
+    if (customerId) {
+      const [recentLoan] = await pool.query(
+        `SELECT id, status FROM loan_applications
+         WHERE customer_id = ? AND loan_type = ? AND loan_amount_requested = ?
+           AND created_at >= DATE_SUB(NOW(), INTERVAL 30 SECOND)
+         ORDER BY id DESC LIMIT 1`,
+        [customerId, loan_type, loan_amount_requested]
+      );
+      if (recentLoan.length > 0) {
+        return res.status(200).json({
+          message: 'Loan application already submitted!',
+          applicationId: `LOAN-${recentLoan[0].id}`,
+          id: recentLoan[0].id,
+          status: recentLoan[0].status,
+          deduplicated: true,
+        });
+      }
+    }
+
     const [result] = await pool.query(
       `INSERT INTO loan_applications 
        (applicant_name, contact_details, employment_type, income_info, loan_amount_requested, purpose, city, loan_type, required_documents, status, customer_id, application_date) 
@@ -256,6 +275,25 @@ exports.applyCreditCard = async (req, res) => {
     let required_documents = req.body.required_documents || null;
     if (req.file) {
       required_documents = `/uploads/${req.file.filename}`;
+    }
+
+    if (customerId) {
+      const [recentCard] = await pool.query(
+        `SELECT id, status FROM credit_card_applications
+         WHERE customer_id = ? AND required_product = ?
+           AND created_at >= DATE_SUB(NOW(), INTERVAL 30 SECOND)
+         ORDER BY id DESC LIMIT 1`,
+        [customerId, required_product]
+      );
+      if (recentCard.length > 0) {
+        return res.status(200).json({
+          message: 'Credit card application already submitted!',
+          applicationId: `CARD-${recentCard[0].id}`,
+          id: recentCard[0].id,
+          status: recentCard[0].status,
+          deduplicated: true,
+        });
+      }
     }
 
     const [result] = await pool.query(

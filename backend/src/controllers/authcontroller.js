@@ -61,12 +61,17 @@ exports.logout = async (req, res) => {
     const { sessionId } = req.body;
     if (sessionId) {
       await pool.query(
-        `UPDATE sessions SET logout_time = NOW(), total_minutes = TIMESTAMPDIFF(MINUTE, login_time, NOW()), status = 'LoggedOut' WHERE id = ?`,
-        [sessionId]
+        `UPDATE sessions
+         SET logout_time = NOW(),
+             total_minutes = TIMESTAMPDIFF(MINUTE, login_time, NOW()),
+             status = 'LoggedOut'
+         WHERE id = ? AND user_id = ? AND status != 'LoggedOut'`,
+        [sessionId, req.user.id]
       );
     }
     res.json({ message: 'Logged out' });
   } catch (err) {
+    console.error('Logout error:', err);
     res.status(500).json({ message: 'Server error' });
   }
 };

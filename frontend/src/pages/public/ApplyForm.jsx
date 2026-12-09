@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { customerService } from '../../services/customerService';
+import { createIdempotencyKey } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -11,6 +12,8 @@ export default function ApplyForm() {
   const [activeTab, setActiveTab] = useState('loan'); // 'loan' | 'card'
   const [loading, setLoading] = useState(false);
   const [successModal, setSuccessModal] = useState(null);
+  const loanKeyRef = useRef(null);
+  const cardKeyRef = useRef(null);
 
   // Loan Form State
   const [loanForm, setLoanForm] = useState({
@@ -60,12 +63,16 @@ export default function ApplyForm() {
   // Submit Loan
   const handleLoanSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!loanForm.applicant_name || !loanForm.contact_details || !loanForm.loan_amount_requested) {
       toast.warning('Please fill in applicant name, contact number, and requested loan amount');
       return;
     }
 
     setLoading(true);
+    if (!loanKeyRef.current) {
+      loanKeyRef.current = createIdempotencyKey();
+    }
     try {
       const data = new FormData();
       Object.keys(loanForm).forEach(key => {
@@ -77,9 +84,12 @@ export default function ApplyForm() {
         data.append('document', loanFile);
       }
 
-      const resData = await customerService.applyLoan(data);
+      const resData = await customerService.applyLoan(data, {
+        headers: { 'Idempotency-Key': loanKeyRef.current }
+      });
 
       if (resData) {
+        loanKeyRef.current = null;
         setSuccessModal({
           type: 'Loan',
           applicationId: resData.applicationId,
@@ -97,12 +107,16 @@ export default function ApplyForm() {
   // Submit Credit Card
   const handleCardSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!cardForm.applicant_name || !cardForm.mobile_number || !cardForm.monthly_income) {
       toast.warning('Please fill in applicant name, mobile number, and monthly income');
       return;
     }
 
     setLoading(true);
+    if (!cardKeyRef.current) {
+      cardKeyRef.current = createIdempotencyKey();
+    }
     try {
       const data = new FormData();
       Object.keys(cardForm).forEach(key => {
@@ -114,9 +128,12 @@ export default function ApplyForm() {
         data.append('document', cardFile);
       }
 
-      const resData = await customerService.applyCreditCard(data);
+      const resData = await customerService.applyCreditCard(data, {
+        headers: { 'Idempotency-Key': cardKeyRef.current }
+      });
 
       if (resData) {
+        cardKeyRef.current = null;
         setSuccessModal({
           type: 'Credit Card',
           applicationId: resData.applicationId,

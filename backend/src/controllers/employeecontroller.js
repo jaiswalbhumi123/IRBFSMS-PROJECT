@@ -266,60 +266,105 @@ exports.getDashboardData = async (req, res) => {
   }
 };
 
-// 3. START BREAK
+// 3. START BREAK (Transaction + FOR UPDATE lock prevents duplicate open break rows)
 exports.startBreak = async (req, res) => {
+  const conn = await pool.getConnection();
   try {
-    const session = await getActiveSession(req.user.id, req.headers['x-session-id']);
-    if (!session) return res.status(404).json({ message: 'Active session not found' });
+    await conn.beginTransaction();
 
-    await pool.query('INSERT INTO breaks (session_id, start_time) VALUES (?, NOW())', [session.id]);
-    await pool.query('UPDATE sessions SET status = "Break" WHERE id = ?', [session.id]);
+    const headerSessionId = req.headers['x-session-id'];
+    const [sessions] = headerSessionId
+      ? await conn.query(
+          'SELECT * FROM sessions WHERE id = ? AND user_id = ? FOR UPDATE',
+          [headerSessionId, req.user.id]
+        )
+      : await conn.query(
+          'SELECT * FROM sessions WHERE user_id = ? AND status != "LoggedOut" ORDER BY id DESC LIMIT 1 FOR UPDATE',
+          [req.user.id]
+        );
 
+    const session = sessions[0];
+    if (!session || session.status === 'LoggedOut') {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Active session not found' });
+    }
+
+    if (session.status === 'Break') {
+      await conn.commit();
+      return res.json({ message: 'Break already active', status: 'Break' });
+    }
+
+    await conn.query('INSERT INTO breaks (session_id, start_time) VALUES (?, NOW())', [session.id]);
+    await conn.query('UPDATE sessions SET status = "Break" WHERE id = ?', [session.id]);
+
+    await conn.commit();
     res.json({ message: 'Break started', status: 'Break' });
   } catch (err) {
+    await conn.rollback();
     console.error('startBreak error:', err);
     res.status(500).json({ message: 'Server error' });
+  } finally {
+    conn.release();
   }
 };
 
-// 4. END BREAK (Resume Work)
+// 4. END BREAK (Transaction + FOR UPDATE lock ensures accurate break_minutes)
 exports.endBreak = async (req, res) => {
+  const conn = await pool.getConnection();
   try {
-    const session = await getActiveSession(req.user.id, req.headers['x-session-id']);
-    if (!session) return res.status(404).json({ message: 'Active session not found' });
+    await conn.beginTransaction();
 
-    // Find active break
-    const [breaks] = await pool.query(
-      'SELECT id, start_time FROM breaks WHERE session_id = ? AND end_time IS NULL ORDER BY id DESC LIMIT 1',
+    const headerSessionId = req.headers['x-session-id'];
+    const [sessions] = headerSessionId
+      ? await conn.query(
+          'SELECT * FROM sessions WHERE id = ? AND user_id = ? FOR UPDATE',
+          [headerSessionId, req.user.id]
+        )
+      : await conn.query(
+          'SELECT * FROM sessions WHERE user_id = ? AND status != "LoggedOut" ORDER BY id DESC LIMIT 1 FOR UPDATE',
+          [req.user.id]
+        );
+
+    const session = sessions[0];
+    if (!session || session.status === 'LoggedOut') {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Active session not found' });
+    }
+
+    const [breaks] = await conn.query(
+      'SELECT id, start_time FROM breaks WHERE session_id = ? AND end_time IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE',
       [session.id]
     );
 
     if (breaks.length > 0) {
-      const breakId = breaks[0].id;
-      await pool.query(
-        `UPDATE breaks 
-         SET end_time = NOW(), 
-             duration_minutes = TIMESTAMPDIFF(MINUTE, start_time, NOW()) 
+      await conn.query(
+        `UPDATE breaks
+         SET end_time = NOW(),
+             duration_minutes = TIMESTAMPDIFF(MINUTE, start_time, NOW())
          WHERE id = ?`,
-        [breakId]
+        [breaks[0].id]
       );
 
-      // Re-sum all breaks
-      const [sumRes] = await pool.query(
+      const [sumRes] = await conn.query(
         'SELECT IFNULL(SUM(duration_minutes), 0) AS total_break FROM breaks WHERE session_id = ?',
         [session.id]
       );
-      const totalBreak = sumRes[0].total_break;
-
-      await pool.query('UPDATE sessions SET status = "Working", break_minutes = ? WHERE id = ?', [totalBreak, session.id]);
+      await conn.query(
+        'UPDATE sessions SET status = "Working", break_minutes = ? WHERE id = ?',
+        [sumRes[0].total_break, session.id]
+      );
     } else {
-      await pool.query('UPDATE sessions SET status = "Working" WHERE id = ?', [session.id]);
+      await conn.query('UPDATE sessions SET status = "Working" WHERE id = ?', [session.id]);
     }
 
+    await conn.commit();
     res.json({ message: 'Resumed work', status: 'Working' });
   } catch (err) {
+    await conn.rollback();
     console.error('endBreak error:', err);
     res.status(500).json({ message: 'Server error' });
+  } finally {
+    conn.release();
   }
 };
 
@@ -475,6 +520,18 @@ exports.applyWfh = async (req, res) => {
     if (!start_date || !end_date || !reason) {
       return res.status(400).json({ message: 'Start date, end date, and reason are required' });
     }
+
+    const [existingWfh] = await pool.query(
+      `SELECT id FROM wfh_requests
+       WHERE user_id = ? AND start_date = ? AND end_date = ?
+         AND status IN ('Pending', 'Approved')
+       LIMIT 1`,
+      [userId, start_date, end_date]
+    );
+    if (existingWfh.length > 0) {
+      return res.status(409).json({ message: 'WFH request already exists for these dates' });
+    }
+
     const days = Math.max(1, Math.round((new Date(end_date) - new Date(start_date)) / (1000 * 60 * 60 * 24)) + 1);
     const [result] = await pool.query(
       `INSERT INTO wfh_requests (user_id, start_date, end_date, days_count, reason, status) VALUES (?, ?, ?, ?, ?, 'Pending')`,

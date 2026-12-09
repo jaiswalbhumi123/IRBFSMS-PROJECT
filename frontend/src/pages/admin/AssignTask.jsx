@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { adminService } from '../../services/adminService';
+import { createIdempotencyKey } from '../../services/api';
 
 const QUICK_TEMPLATES = {
   IT: [
@@ -43,6 +44,7 @@ export default function AssignTask() {
   const [filterModule, setFilterModule] = useState('ALL');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const taskKeyRef = useRef(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -110,13 +112,20 @@ export default function AssignTask() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     if (!formData.assigned_to) {
       setMessage('❌ Please select an employee to assign this task');
       return;
     }
     try {
       setSubmitting(true);
-      await adminService.assignTask(formData);
+      if (!taskKeyRef.current) {
+        taskKeyRef.current = createIdempotencyKey();
+      }
+      await adminService.assignTask(formData, {
+        headers: { 'Idempotency-Key': taskKeyRef.current }
+      });
+      taskKeyRef.current = null;
       setMessage('✅ Task assigned successfully! Employee dashboard will update immediately.');
       setTimeout(() => navigate('/admin/dashboard'), 1500);
     } catch (err) {

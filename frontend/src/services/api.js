@@ -3,6 +3,11 @@ import axios from 'axios';
 export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 export const BACKEND_URL = API_URL.replace(/\/api\/?$/, '');
 
+export const createIdempotencyKey = () =>
+  (typeof window !== 'undefined' && window.crypto?.randomUUID)
+    ? window.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
 const api = axios.create({
   baseURL: API_URL,
   timeout: 20000

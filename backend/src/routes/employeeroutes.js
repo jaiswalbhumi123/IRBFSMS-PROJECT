@@ -15,6 +15,7 @@ const {
   markAllNotificationsRead
 } = require('../controllers/employeecontroller');
 const { protect, staffOnly } = require('../middleware/authmiddleware');
+const { idempotencyGuard } = require('../middleware/idempotencyMiddleware');
 const { addClient } = require('../utils/realtime');
 
 router.use(protect, staffOnly); // All employee routes require authenticated staff JWT login
@@ -32,13 +33,13 @@ router.get('/live-stream', (req, res) => {
 
 router.put('/select-module', selectModule);
 router.get('/dashboard-data', getDashboardData);
-router.post('/break/start', startBreak);
+router.post('/break/start', idempotencyGuard(30000), startBreak);
 router.post('/break/end', endBreak);
 router.put('/tasks/:id/status', updateTaskStatus);
 router.post('/daily-report', submitDailyReport);
 router.get('/work-log', getWorkLog);
 router.get('/my-wfh-status', getMyWfhStatus);
-router.post('/apply-wfh', applyWfh);
+router.post('/apply-wfh', idempotencyGuard(), applyWfh);
 router.get('/notifications', getNotifications);
 router.put('/notifications/read-all', markAllNotificationsRead);
 router.put('/notifications/:id/read', markNotificationRead);
